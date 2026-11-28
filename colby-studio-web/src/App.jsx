@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import Navbar from './components/Navbar'
 import Footer from './components/Footer'
 import { BrowserRouter as Router, Route, Routes, useLocation } from 'react-router-dom';
@@ -8,6 +8,7 @@ import { AnimatePresence } from 'framer-motion';
 import ScrollToTop from './ScrollToTop';
 import PageTransition from './components/PageTransition';
 import SiteGate from './components/SiteGate';
+import Loader from './components/Loader';
 
 const About = lazy(() => import('./pages/About'));
 const Request = lazy(() => import('./pages/Request'));
@@ -44,7 +45,16 @@ function AnimatedRoutes() {
 }
 
 function App() {
+  // splash on every fresh visit; 3700ms = when the split-open animation in Loader.css finishes
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    const t = setTimeout(() => setLoading(false), 3700);
+    return () => clearTimeout(t);
+  }, []);
+
   return (
+    <>
+    {loading && <Loader />}
     <SiteGate>
       <div className="App">
         <Router>
@@ -57,6 +67,7 @@ function App() {
         </Router>
       </div>
     </SiteGate>
+    </>
   )
 }
 
