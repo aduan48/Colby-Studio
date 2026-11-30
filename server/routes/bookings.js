@@ -54,7 +54,9 @@ router.post('/', async (req, res) => {
 
   //validates the selections
   if (!slot) return res.status(400).json({ error: 'That time slot does not exist' });
-  if (new Date(start) < new Date()) return res.status(400).json({ error: 'That time has already passed' });
+  // compare wall-clock strings in the studio's timezone; new Date(start) would use the server's zone (UTC in prod)
+  const nowAtStudio = new Date().toLocaleString('sv-SE', { timeZone: 'America/New_York' }).replace(' ', 'T').slice(0, 16);
+  if (start < nowAtStudio) return res.status(400).json({ error: 'That time has already passed' });
   if (!cleanName) return res.status(400).json({ error: 'Please enter your name' });
   if (!/^\S+@\S+\.\S+$/.test(cleanEmail)) return res.status(400).json({ error: 'Please enter a valid email' });
   if (!cleanGoal) return res.status(400).json({ error: 'Please describe what you want to accomplish' });
