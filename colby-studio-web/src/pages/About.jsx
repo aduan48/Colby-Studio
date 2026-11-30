@@ -31,7 +31,7 @@ const STEPS = [
 const ENGINEERS = [
   { name: 'Anna Nelson',
     year: '2029',
-    bio: 'I\'ve been working in the recording studio since my freshman year, specializing in live music production. My favorite band is [Band Name].',
+    bio: 'I’m a sophomore double majoring in Environmental Science and Music. I love bossa nova, jazz, indie pop and alternative music. My favorite artists are Laufey, FINNEAS, and Clairo. I also play piano, guitar, and saxophone.',
   },
   { name: 'Henry Olson',
     year: '2027',
@@ -55,7 +55,7 @@ const ENGINEERS = [
   },
   { name: 'Rafi Aronson',
     year: '2027',
-    bio: 'I\'ve been working in the recording studio since my freshman year, specializing in live music production. My favorite band is [Band Name].',
+    bio: 'Hey, my name is Rafi, I’m a senior and the VP of the Recording studio! Im experienced using Logic as my software of choice, but I am also comfortable with Pro Tools, FL, and Ableton. I am a producer first and foremost, but have studio experience with songwriting, vocal performance, instrumental recording, and sound design. My personal music is rooted in my foundation as a jazz pianist and hip hop producer, but I am fairly interdisciplinary in my approach to song creation. I love collaboration and want to help any student musician out in getting their works finished!',
   },  
   
 ]
