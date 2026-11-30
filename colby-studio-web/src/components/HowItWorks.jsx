@@ -6,7 +6,7 @@ import '../styles/HowItWorks.css'
 const STEPS = [
   {
     title: 'Bring your music',
-    body: 'Whether you\'re a beginner or an experienced musician, think about what you want to create. It can be an EP, albulm or a recorded rehersal',
+    body: 'Whether you\'re a beginner or an experienced musician, think about what you want to create. It can be an EP, album or a recorded rehersal',
   },
   {
     title: 'Fill out our booking form',
