@@ -385,6 +385,18 @@
   color: #fff;
 }
 
+.ap-engineer-stage {
+  display: grid; /* items stretch to the tallest card */
+}
+
+.ap-engineer-stage > .ap-engineer {
+  grid-area: 1 / 1;
+}
+
+.ap-engineer--ghost {
+  visibility: hidden;
+}
+
 .ap-engineer--next { animation: ap-in-right 0.35s ease-out; }
 .ap-engineer--prev { animation: ap-in-left 0.35s ease-out; }
 

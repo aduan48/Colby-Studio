@@ -77,10 +77,20 @@ function EngineerCarousel({ engineers }) {
     <div className="ap-carousel">
       <button type="button" className="ap-carousel__btn" onClick={() => go(-1)} aria-label="Previous engineer">←</button>
 
-      <div key={i} className={`ap-engineer ap-engineer--${dir}`}>
-        <h3>{e.name}</h3>
-        <p className="ap-engineer__year">Class of {e.year}</p>
-        <p>{e.bio}</p>
+      {/* hidden copies of every card share one grid cell, so the visible card is always as tall as the longest bio */}
+      <div className="ap-engineer-stage">
+        {engineers.map((x, j) => j !== i && (
+          <div key={x.name} className="ap-engineer ap-engineer--ghost" aria-hidden="true">
+            <h3>{x.name}</h3>
+            <p className="ap-engineer__year">Class of {x.year}</p>
+            <p>{x.bio}</p>
+          </div>
+        ))}
+        <div key={i} className={`ap-engineer ap-engineer--${dir}`}>
+          <h3>{e.name}</h3>
+          <p className="ap-engineer__year">Class of {e.year}</p>
+          <p>{e.bio}</p>
+        </div>
       </div>
 
       <button type="button" className="ap-carousel__btn" onClick={() => go(1)} aria-label="Next engineer">→</button>
