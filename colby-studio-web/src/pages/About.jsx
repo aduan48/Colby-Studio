@@ -43,7 +43,7 @@ const ENGINEERS = [
   },
   { name: 'Miles Romm',
     year: '2029',
-    bio: 'I\'ve been working in the recording studio since my freshman year, specializing in live music production. My favorite band is [Band Name].',
+    bio: 'Hi I’m miles Romm I’m class of 2029, I’m a singer/songwriter who plays guitar both acoustic and electric! Mainly I write music! Check out my Spotify at miles Romm! Check out my instagram milesrommmusic!',
   },
   { name: 'Zoe Paley',
     year: '2028',
