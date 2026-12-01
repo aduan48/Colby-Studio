@@ -8,14 +8,17 @@ import nodemailer from 'nodemailer';
  *   GMAIL_APP_PASSWORD  a Google App Password (not the account's normal password).
  *                       Requires 2-Step Verification on the account.
  */
-export const mailer = nodemailer.createTransport({
+const isTest = process.env.NODE_ENV === 'test';
+
+// In tests, emails are built but never sent (jsonTransport has no network access)
+export const mailer = nodemailer.createTransport(isTest ? { jsonTransport: true } : {
   service: 'gmail',
   auth: { user: process.env.GMAIL_USER, pass: process.env.GMAIL_APP_PASSWORD },
 });
 
 // Check the Gmail login once at startup, so bad credentials show up in the server logs
 // immediately instead of on the first booking
-mailer.verify()
+if (!isTest) mailer.verify()
   .then(() => console.log('Gmail ready'))
   .catch(e => console.error('Gmail login failed:', e.message));
 

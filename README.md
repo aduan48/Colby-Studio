@@ -265,6 +265,31 @@ cd colby-studio-web
 npm run build && npm run preview
 ```
 
+### Tests and CI
+
+```bash
+cd colby-studio-web
+npm test -- --run           # unit tests (Vitest)
+npx playwright install chromium   # once, to download the test browser
+npm run test:e2e            # end-to-end tests (Playwright)
+```
+
+The end-to-end tests build the site, start the real API on a throwaway database, and click through it in Chromium: unlocking the site, booking a studio session (and checking the slot can't be booked twice), finding that booking on the admin page, sending a live-recording request, and sending the contact form. `NODE_ENV=test` swaps Gmail for a fake mailer and the tests blank out `GOOGLE_SCRIPT_URL`, so running them never sends email, writes to the Google Sheet, or touches `bookings.db`.
+
+GitHub Actions (`.github/workflows/ci.yml`) runs the unit and end-to-end tests on every push and pull request. If they fail, the Playwright report is attached to the run.
+
+**Automatic deploys (optional).** After tests pass on `main`, the workflow can run `~/deploy.sh` on the server for you. It stays off until you set it up in the GitHub repo under *Settings → Secrets and variables → Actions*:
+
+| Name | Kind | Value |
+|---|---|---|
+| `DEPLOY_HOST` | Secret | The server's public IP or domain |
+| `DEPLOY_USER` | Secret | The SSH user, usually `ubuntu` |
+| `DEPLOY_SSH_KEY` | Secret | A private key whose public key is in the server's `~/.ssh/authorized_keys`. Make a new key just for this |
+| `DEPLOY_KNOWN_HOSTS` | Secret | Output of `ssh-keyscan <server IP>`, so the workflow only connects to your real server |
+| `DEPLOY_ENABLED` | Variable | `true` |
+
+The Lightsail firewall must allow SSH (port 22) from the internet for GitHub to reach the server.
+
 ---
 
 ## Deploying updates

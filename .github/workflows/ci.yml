@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            server/package-lock.json
+            colby-studio-web/package-lock.json
+
+      - name: Install server
+        run: npm ci --prefix server
+
+      - name: Install front end
+        run: npm ci --prefix colby-studio-web
+
+      - name: Unit tests
+        run: npm --prefix colby-studio-web test -- --run
+
+      - name: Install browser
+        working-directory: colby-studio-web
+        run: npx playwright install --with-deps chromium
+
+      # Builds the site, starts the real API on a throwaway database with a fake mailer,
+      # and clicks through booking, live-recording request, contact form and admin in Chromium
+      - name: End-to-end tests
+        working-directory: colby-studio-web
+        run: npm run test:e2e
+
+      - name: Upload test report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: colby-studio-web/playwright-report
+          retention-days: 7
+
+  # Runs ~/deploy.sh on the Lightsail server after tests pass on main.
+  # Off until the repo variable DEPLOY_ENABLED is set to "true" and the DEPLOY_* secrets exist.
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency: production # never two deploys at once
+    steps:
+      - name: Deploy over SSH
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          TARGET: ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$TARGET" 'bash ~/deploy.sh'

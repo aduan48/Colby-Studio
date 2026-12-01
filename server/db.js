@@ -1,7 +1,8 @@
 import Database from 'better-sqlite3';
 import { fileURLToPath } from 'url';
 
-const db = new Database(fileURLToPath(new URL('./bookings.db', import.meta.url)));
+// DB_PATH lets the end-to-end tests use a throwaway database instead of the real one
+const db = new Database(process.env.DB_PATH || fileURLToPath(new URL('./bookings.db', import.meta.url)));
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS bookings (

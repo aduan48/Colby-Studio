@@ -1,0 +1,143 @@
+import { test, expect, request } from '@playwright/test';
+import { format } from 'date-fns';
+import { SITE_PASSWORD, ADMIN_PASSWORD } from '../playwright.config.js';
+
+/**
+ * The essential path through the site, in a real browser against the real API:
+ * unlock the site -> book a studio session -> slot greys out -> admin sees the booking,
+ * plus the live-recording request form and the contact form.
+ * Emails go to a fake mailer (NODE_ENV=test), so a "sent" status means the email was built and accepted.
+ */
+
+const NAME = `E2E Tester ${Date.now()}`;
+
+test('API stays locked without the site password', async ({ baseURL }) => {
+  const anon = await request.newContext({ baseURL });
+  expect((await anon.get('/api/availability?date=2026-12-01')).status()).toBe(401);
+  expect((await anon.post('/api/bookings', { data: {} })).status()).toBe(401);
+  await anon.dispose();
+});
+
+test('unlock, book a session, then find it in admin', async ({ page }) => {
+  // 1. Site gate: wrong password is refused, right one lets you in
+  await page.goto('/studio-booking');
+  await page.getByLabel('Password').fill('wrong');
+  await page.getByRole('button', { name: 'Enter' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Wrong password');
+  await page.getByLabel('Password').fill(SITE_PASSWORD);
+  await page.getByRole('button', { name: 'Enter' }).click();
+  await expect(page.getByRole('heading', { name: 'Book a session' })).toBeVisible();
+
+  // 2. Find the first day after today, in the calendar, that has an open slot
+  const day = await findBookableDay(page);
+  expect(day, 'No bookable day left in the calendar. Is LAST_DAY in Booking.jsx in the past?').toBeTruthy();
+  await day.button.click();
+  await expect(page.getByRole('heading', { name: format(day.date, 'EEEE, MMMM d') })).toBeVisible();
+
+  // 3. Pick a time and fill the form
+  const slot = page.locator('.slot:not([disabled])').first();
+  const time = (await slot.innerText()).slice(0, 5);
+  await slot.click();
+  await page.getByLabel('Name').fill(NAME);
+  await page.getByLabel('Email').fill('e2e@example.com');
+  await page.locator('label.chip', { hasText: 'Minor' }).click();
+  await expect(page.getByLabel('Minor')).toBeChecked();
+  await page.getByLabel('What would you like to accomplish').fill('Record a demo (e2e test)');
+  await page.getByRole('button', { name: `Book ${format(day.date, 'MMM d')} at ${time}` }).click();
+  await expect(page.getByText('Booked! Check your email.')).toBeVisible();
+
+  // 4. The slot is now taken: greyed out in the UI, and the API refuses a second booking
+  await page.getByRole('button', { name: format(day.date, 'PPPP') }).click();
+  await expect(page.locator('.slot', { hasText: time })).toBeDisabled();
+  const again = await page.request.post('/api/bookings', {
+    data: {
+      start: `${format(day.date, 'yyyy-MM-dd')}T${time}`,
+      name: 'Someone else', email: 'x@example.com', toAccomplish: 'x',
+    },
+  });
+  expect(again.status()).toBe(409);
+
+  // 5. Admin: wrong password refused, right one shows the booking
+  await page.goto('/admin');
+  await page.locator('#admin-pw').fill('wrong');
+  await page.getByRole('button', { name: 'Enter' }).click();
+  await expect(page.getByText('Wrong password')).toBeVisible();
+  await page.locator('#admin-pw').fill(ADMIN_PASSWORD);
+  await page.getByRole('button', { name: 'Enter' }).click();
+  const row = page.getByRole('row', { name: new RegExp(NAME) });
+  await expect(row).toBeVisible();
+  await expect(row).toContainText(`${format(day.date, 'yyyy-MM-dd')}T${time}`);
+});
+
+test('request a live recording', async ({ page }) => {
+  await unlock(page, '/special-request');
+  await expect(page.getByRole('heading', { name: 'Request a live recording' })).toBeVisible();
+
+  // first enabled day after today (the server rejects dates already started)
+  let dayButton, date;
+  for (const b of await page.locator('.rdp-day_button:not([disabled])').all()) {
+    const label = await b.getAttribute('aria-label');
+    if (label.startsWith('Today')) continue;
+    [dayButton, date] = [b, new Date(label.replace(/(\d+)(st|nd|rd|th)/, '$1'))];
+    break;
+  }
+  if (!dayButton) {
+    await page.getByRole('button', { name: 'Go to the Next Month' }).click();
+    dayButton = page.locator('.rdp-day_button:not([disabled])').first();
+    date = new Date((await dayButton.getAttribute('aria-label')).replace(/(\d+)(st|nd|rd|th)/, '$1'));
+  }
+  await dayButton.click();
+
+  await page.getByLabel('Start time').fill('19:00');
+  await page.getByLabel('Duration (hrs)').fill('2');
+  await page.getByLabel('Name').fill('E2E Event Tester');
+  await page.getByLabel('Email').fill('e2e@example.com');
+  await page.getByLabel('Your Group').fill('E2E Ensemble');
+  await page.getByLabel('What would you like to accomplish').fill('Record our concert (e2e test)');
+
+  const sent = page.waitForRequest('**/api/eventbookings');
+  await page.getByRole('button', { name: `Request ${format(date, 'MMM d')} at 19:00` }).click();
+  expect((await sent).postDataJSON()).toMatchObject({
+    request_date: format(date, 'yyyy-MM-dd'),
+    start_time: '19:00',
+    duration: '2',
+    group: 'E2E Ensemble',
+  });
+  await expect(page.getByText('Request sent! Check your email.')).toBeVisible();
+});
+
+test('send the contact form', async ({ page }) => {
+  await unlock(page, '/booking');
+  const form = page.locator('.contact__form');
+  await form.getByLabel('Name').fill('E2E Contact Tester');
+  await form.getByLabel('Email').fill('e2e@example.com');
+  await form.getByLabel('Your Message').fill('Hello from the e2e test');
+  await form.getByRole('button', { name: 'Send Message' }).click();
+  await expect(form.getByText('Request sent! Check your email.')).toBeVisible();
+});
+
+/** Opens a page and gets past the site password gate */
+async function unlock(page, path) {
+  await page.goto(path);
+  await page.getByLabel('Password').fill(SITE_PASSWORD);
+  await page.getByRole('button', { name: 'Enter' }).click();
+  await expect(page.getByLabel('Password')).toBeHidden();
+}
+
+/** Walks the enabled days in the calendar (this month, then next) and returns the first with an open slot */
+async function findBookableDay(page) {
+  for (let month = 0; month < 2; month++) {
+    const buttons = page.locator('.rdp-day_button:not([disabled])');
+    for (const button of await buttons.all()) {
+      const label = await button.getAttribute('aria-label');
+      if (label.startsWith('Today')) continue; // today's slots may already be in the past
+      const date = new Date(label.replace(/(\d+)(st|nd|rd|th)/, '$1'));
+      const res = await page.request.get(`/api/availability?date=${format(date, 'yyyy-MM-dd')}`);
+      if ((await res.json()).some((s) => s.available)) return { button, date };
+    }
+    const next = page.getByRole('button', { name: 'Go to the Next Month' });
+    if (await next.isDisabled()) return null;
+    await next.click();
+  }
+  return null;
+}

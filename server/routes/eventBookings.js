@@ -39,7 +39,10 @@ router.post('/', async (req, res) => {
   const cleanEquipment = clip(equipment, 1000);
   const cleanAdditional = clip(additional, 1000);
 
-  if (new Date(request_date) < new Date()) return res.status(400).json({ error: 'That time has already passed' });
+  // compare YYYY-MM-DD strings in the studio's timezone; new Date(request_date) is UTC midnight, which made tomorrow "past" after 7pm
+  const todayAtStudio = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/New_York' });
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(request_date)) return res.status(400).json({ error: 'Please pick a date' });
+  if (request_date < todayAtStudio) return res.status(400).json({ error: 'That time has already passed' });
   if (!cleanName) return res.status(400).json({ error: 'Please enter your name' });
   if (!/^\S+@\S+\.\S+$/.test(cleanEmail)) return res.status(400).json({ error: 'Please enter a valid email' });
   if (!cleanGoal) return res.status(400).json({ error: 'Please describe what you want to accomplish' });

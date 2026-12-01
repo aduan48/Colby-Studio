@@ -30,7 +30,7 @@ export default function Request() {
   const [dayStr, setDayStr] = useLocalStorage('request:day', null);
   const day = dayStr ? new Date(dayStr) : undefined;
 
-  const [selected, setSelected] = useLocalStorage('request:selected', null);
+  const [, setSelected] = useLocalStorage('request:selected', null);
   const [status, setStatus] = useState('');                       // ← was missing
   const [form, setForm] = useLocalStorage('request:form', {
     start_time: '',
@@ -70,7 +70,7 @@ export default function Request() {
     const res = await fetch('/api/eventbookings', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ date: format(selected, 'yyyy-MM-dd'), ...form }),
+      body: JSON.stringify({ request_date: format(day, 'yyyy-MM-dd'), ...form }), // server reads request_date
     });
     const data = await res.json().catch(() => ({}));
 
@@ -114,7 +114,7 @@ export default function Request() {
 
             <div className="field">
                 <label htmlFor="duration">Duration (hrs)</label>
-                <input id="duration" type="number" min="0" step="0.5" required value={form.duration} onChange={handleChanges} />
+                <input id="duration" name="duration" type="number" min="0" step="0.5" required value={form.duration} onChange={handleChanges} />
             </div>
 
             <div className="field-row">
