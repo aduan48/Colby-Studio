@@ -5,7 +5,7 @@ import carousel3 from '../assets/carousel/image3.webp';
 import carousel4 from '../assets/carousel/image4.webp';
 import carousel5 from '../assets/carousel/image5.webp';
 import carousel6 from '../assets/carousel/image6.webp';
-import carousel7 from '../assets/carousel/image7.webp';
+import carousel7 from '../assets/carousel/image7.jpg';
 
 import '../styles/Carousel.css';
 
