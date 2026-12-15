@@ -247,6 +247,37 @@ test('admin edits the archive on its own page, and the Archive page shows it', a
   expect(news.some((n) => n.title === STORY) || playlists.some((p) => p.title === PLAYLIST)).toBe(false);
 });
 
+test('the overview shows booked hours, who books the most, and site visits', async ({ page, baseURL }) => {
+  const STUDENT = `E2E Regular ${Date.now()}`;
+  const yesterday = format(addDays(new Date(), -1), 'yyyy-MM-dd');
+  const admin = await adminRequest(baseURL);
+  const res = await admin.post('/api/admin/sessions', {
+    data: { start_time: `${yesterday}T03:00`, length: 3, name: STUDENT, email: `regular${Date.now()}@example.com`, to_accomplish: 'Mix' },
+  });
+  expect(res.ok()).toBeTruthy();
+  const { id } = await res.json();
+
+  await unlock(page, '/about'); // counts as a visit
+  await page.goto('/admin');
+  await page.locator('#admin-pw').fill(ADMIN_PASSWORD);
+  await page.getByRole('button', { name: 'Enter' }).click();
+  await page.getByRole('button', { name: 'overview' }).click();
+
+  await expect(page.getByRole('row', { name: new RegExp(STUDENT) })).toContainText('3');
+  await expect(page.getByText('Booked hours', { exact: true })).toBeVisible();
+  await expect(page.getByText('Site visits', { exact: true })).toBeVisible();
+  await expect(page.getByText(/^\d+ page views$/)).not.toHaveText('0 page views');
+  await expect(page.locator('.ov').getByText('About', { exact: true })).toBeVisible(); // in "Page views by page"
+
+  // a range without the booking leaves it out
+  await page.getByLabel('From', { exact: true }).fill('2020-01-01');
+  await page.getByLabel('To', { exact: true }).fill('2020-01-31');
+  await expect(page.getByRole('row', { name: new RegExp(STUDENT) })).toHaveCount(0);
+
+  await admin.delete(`/api/admin/sessions/${id}`);
+  await admin.dispose();
+});
+
 /** An API client that's past the site gate and signed in as admin */
 async function adminRequest(baseURL) {
   const ctx = await request.newContext({ baseURL });

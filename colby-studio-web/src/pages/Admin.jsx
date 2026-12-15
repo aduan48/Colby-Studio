@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import ShiftCalendar, { DAYS, hourLabel } from '../components/ShiftCalendar';
+import AdminOverview from '../components/AdminOverview';
 import '../styles/Admin.css';
 
 /** fetch wrapper: sends JSON, throws on errors so callers can show them */
@@ -16,7 +17,7 @@ const api = async (url, options = {}) => {
 
 /** Which tabs each admin page shows: /admin runs the studio, /admin/archive edits the Archive page */
 const SECTIONS = {
-  studio: ['sessions', 'engineers', 'shifts'],
+  studio: ['sessions', 'engineers', 'shifts', 'overview'],
   archive: ['news', 'playlists'],
 };
 
@@ -28,9 +29,11 @@ const show = (v) => (v === null || v === undefined || v === '' ? '—' : String(
  */
 const TABS = {
   sessions: {
-    columns: ['start_time', 'name', 'email', 'music_major', 'to_accomplish'],
+    columns: ['start_time', 'length', 'name', 'email', 'music_major', 'to_accomplish'],
     fields: [
       { key: 'start_time', label: 'Date and time', type: 'datetime-local' },
+      { key: 'length', label: 'Length', hint: 'Leave empty to use the shift at that time (1 hour if there is none).',
+        options: Array.from({ length: 12 }, (_, k) => [k + 1, `${k + 1} hour${k ? 's' : ''}`]) },
       { key: 'name', label: 'Name' },
       { key: 'email', label: 'Email', type: 'email' },
       { key: 'music_major', label: 'Music major/minor',
@@ -115,6 +118,7 @@ function Admin({ section = 'studio' }) {
     if (!authed || !type) return;
     setSelected(null);
     setError('');
+    if (type === 'overview') return; // AdminOverview loads its own numbers
     load();
     if (type === 'shifts') api('/api/admin/engineers').then(setEngineers);
   }, [authed, type]);
@@ -231,15 +235,19 @@ function Admin({ section = 'studio' }) {
             {t}
           </button>
         ))}
-        <button className="admin-btn admin-tabs__new" onClick={() => open({})}>
-          New {tab.noun ?? type.replace(/s$/, '')}
-        </button>
+        {type !== 'overview' && (
+          <button className="admin-btn admin-tabs__new" onClick={() => open({})}>
+            New {tab.noun ?? type.replace(/s$/, '')}
+          </button>
+        )}
       </nav>
 
       {error && !selected && <p className="admin-error" role="alert">{error}</p>}
 
       <div className="admin-body">
-        {type === 'shifts' ? (
+        {type === 'overview' ? (
+          <AdminOverview />
+        ) : type === 'shifts' ? (
           <ShiftCalendar shifts={rows} selectedId={selected?.id} onEdit={open}
                          onAdd={(day, h) => open({ day, start_hour: h, length: Math.min(4, 24 - h) })} />
         ) : (

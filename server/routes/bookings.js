@@ -80,9 +80,9 @@ router.post('/', async (req, res) => {
   //inserts the new booking into the db
   try {
     db.prepare(`
-      INSERT INTO bookings (start_time, name, email, music_major, to_accomplish, equipment, reference_tracks)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(start, cleanName, cleanEmail, cleanMajor, cleanGoal, cleanEquipment, cleanRefs);
+      INSERT INTO bookings (start_time, name, email, music_major, to_accomplish, equipment, reference_tracks, length)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(start, cleanName, cleanEmail, cleanMajor, cleanGoal, cleanEquipment, cleanRefs, slot.length);
   } catch (e) {
     if (e.code === 'SQLITE_CONSTRAINT_UNIQUE')
       return res.status(409).json({ error: 'That slot was just taken. Please pick another time.' });

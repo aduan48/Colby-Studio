@@ -21,6 +21,7 @@ db.exec(`
     to_accomplish TEXT NOT NULL,
     equipment TEXT,
     reference_tracks TEXT,
+    length INTEGER NOT NULL DEFAULT 1, -- hours, copied from the shift when booked
     created_at TEXT DEFAULT CURRENT_TIMESTAMP
   );
 
@@ -64,6 +65,15 @@ db.exec(`
     embed TEXT NOT NULL, -- the player URL shown in the iframe
     link TEXT NOT NULL   -- the "Open in Samply" link
   );
+
+  -- anonymous page counts for the admin overview: no IP, cookie or visitor id is stored
+  CREATE TABLE IF NOT EXISTS traffic (
+    day TEXT NOT NULL,   -- YYYY-MM-DD, studio time
+    path TEXT NOT NULL,
+    views INTEGER NOT NULL DEFAULT 0,
+    visits INTEGER NOT NULL DEFAULT 0, -- first page of a browser session
+    PRIMARY KEY (day, path)
+  );
 `);
 
 // Databases made before engineers had a year and bio get the columns, and the bios from shifts.js
@@ -73,6 +83,17 @@ if (!db.prepare('PRAGMA table_info(engineers)').all().some((c) => c.name === 'bi
              ALTER TABLE engineers ADD COLUMN bio TEXT NOT NULL DEFAULT '';`);
     const fill = db.prepare('UPDATE engineers SET year = ?, bio = ? WHERE name = ?'); // after the columns exist
     for (const s of seedShifts) fill.run(s.Year, s.Bio, s.Manager);
+  })();
+}
+
+// Databases made before bookings stored their length: take it from the shift at that weekday and hour (else 1)
+if (!db.prepare('PRAGMA table_info(bookings)').all().some((c) => c.name === 'length')) {
+  db.transaction(() => {
+    db.exec(`ALTER TABLE bookings ADD COLUMN length INTEGER NOT NULL DEFAULT 1`);
+    db.exec(`UPDATE bookings SET length = COALESCE((
+               SELECT s.length FROM shifts s
+               WHERE s.day = CAST(strftime('%w', substr(bookings.start_time, 1, 10)) AS INTEGER)
+                 AND s.start_hour = CAST(substr(bookings.start_time, 12, 2) AS INTEGER)), 1)`);
   })();
 }
 

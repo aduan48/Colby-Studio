@@ -93,7 +93,7 @@ test('a fresh database starts with the old schedule, bios and cutoff', async () 
 test('every admin route needs an admin session', async () => {
   const call = await visitor(); // past the site lock, but not signed in
   for (const [method, url] of [
-    ['GET', '/admin/types'], ['GET', '/admin/engineers'], ['GET', '/admin/shifts/1'], ['POST', '/admin/news'], ['DELETE', '/admin/playlists/1'],
+    ['GET', '/admin/types'], ['GET', '/admin/engineers'], ['GET', '/admin/shifts/1'], ['POST', '/admin/news'], ['DELETE', '/admin/playlists/1'], ['GET', '/admin/stats'],
     ['POST', '/admin/shifts'], ['PUT', '/admin/engineers/1'], ['DELETE', '/admin/sessions/1'],
     ['PUT', '/admin/last-day'],
   ]) {
@@ -241,6 +241,52 @@ test('staff add, edit and delete news and playlists, and the Archive page shows 
   const after = (await call('GET', '/archive')).body;
   assert.equal(after.news.length, 2);
   assert.equal(after.playlists.length, 3);
+});
+
+test('the overview adds up booked hours, students and schedule use for a date range', async () => {
+  const call = await admin();
+  const book = (start_time, name, email, length) =>
+    call('POST', '/admin/sessions', { start_time, name, email, to_accomplish: 'x', music_major: 'minor', length });
+  assert.equal((await book('2031-03-03T10:00', 'Ana', 'ana@colby.edu', '2')).status, 201); // Monday
+  assert.equal((await book('2031-03-05T10:00', 'Ana', 'ANA@colby.edu', '3')).status, 201); // Wednesday, same student
+  assert.equal((await book('2031-03-12T03:00', 'Ben', 'ben@colby.edu', '')).status, 201);   // no length, no shift at 3 am: 1 hour
+  assert.equal((await book('2031-04-20T10:00', 'Out', 'out@colby.edu', '1')).status, 201);  // outside the range
+
+  const march = async () => (await call('GET', '/admin/stats?from=2031-03-01&to=2031-03-31')).body;
+  const s = await march();
+  assert.deepEqual(s.totals, { sessions: 3, hours: 6, students: 2, returning: 1, offeredHours: 0 }); // cutoff is before March 2031
+  assert.deepEqual(s.topStudents[0], { email: 'ana@colby.edu', name: 'Ana', sessions: 2, hours: 5 });
+  assert.equal(s.byWeekday[1].hours, 2);
+  assert.equal(s.byWeekday[3].hours, 4);
+  assert.deepEqual(s.byWeek.map((w) => w.week), ['2031-02-24', '2031-03-03', '2031-03-10', '2031-03-17', '2031-03-24', '2031-03-31']);
+  assert.deepEqual([s.byWeek[1].hours, s.byWeek[1].sessions, s.byWeek[2].hours], [5, 2, 1]);
+  assert.deepEqual(s.byMajor, [{ major: 'minor', students: 2, hours: 6 }]);
+
+  // with bookings open through March, every shift on every day of March is on offer
+  const shifts = (await call('GET', '/admin/shifts')).body;
+  const weekdayHours = [0, 1, 2, 3, 4, 5, 6].map((d) => shifts.filter((x) => x.day === d).reduce((n, x) => n + x.length, 0));
+  let offered = 0;
+  for (let day = 1; day <= 31; day++) offered += weekdayHours[new Date(Date.UTC(2031, 2, day)).getUTCDay()];
+  await call('PUT', '/admin/last-day', { lastDay: '2031-12-31' });
+  assert.equal((await march()).totals.offeredHours, offered);
+  await call('PUT', '/admin/last-day', { lastDay: daysFromNow(60) });
+
+  assert.equal((await call('GET', '/admin/stats?from=2031-03-31&to=2031-03-01')).status, 400);
+  assert.equal((await call('GET', '/admin/stats?from=March&to=2031-03-01')).status, 400);
+  assert.equal((await call('GET', '/admin/stats?from=2020-01-01&to=2031-03-01')).status, 400); // too long
+});
+
+test('page visits are counted per day and page, and only for public pages', async () => {
+  const call = await admin();
+  assert.equal((await call('POST', '/visits', { path: '/archive', first: true })).status, 204);
+  assert.equal((await call('POST', '/visits', { path: '/archive', first: false })).status, 204);
+  assert.equal((await call('POST', '/visits', { path: '/about', first: 'yes' })).status, 204); // only true counts as a visit
+  assert.equal((await call('POST', '/visits', { path: '/admin' })).status, 400);
+  assert.equal((await call('POST', '/visits', { path: '/x'.repeat(500) })).status, 400);
+
+  const today = daysFromNow(0);
+  const { traffic } = (await call('GET', `/admin/stats?from=${today}&to=${today}`)).body;
+  assert.deepEqual(traffic, { views: 3, visits: 1, byPage: [{ path: '/archive', views: 2 }, { path: '/about', views: 1 }] });
 });
 
 // keep last: it uses up this IP's allowance for the email forms

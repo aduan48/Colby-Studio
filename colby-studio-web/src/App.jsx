@@ -28,6 +28,19 @@ const page = (el) => (
 function AnimatedRoutes() {
   const location = useLocation();
 
+  // anonymous page count for the admin overview: just the page, and whether it's the first of this visit
+  useEffect(() => {
+    if (location.pathname.startsWith('/admin')) return;
+    const first = !sessionStorage.getItem('visited');
+    sessionStorage.setItem('visited', '1');
+    fetch('/api/visits', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: location.pathname, first }),
+      keepalive: true,
+    }).catch(() => {});
+  }, [location.pathname]);
+
   return (
     <AnimatePresence mode="wait" onExitComplete={() => window.scrollTo(0, 0)}>
       <Routes location={location} key={location.pathname}>

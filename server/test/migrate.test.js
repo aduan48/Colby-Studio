@@ -9,7 +9,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-test('old engineers table gets year and bio from shifts.js, and the archive tables are added and filled', async () => {
+test('an old database gains engineer bios, booking lengths and the archive, losing nothing', async () => {
   const file = path.join(mkdtempSync(path.join(tmpdir(), 'studio-migrate-test-')), 'old.db');
   const old = new Database(file);
   old.exec(`
@@ -22,7 +22,8 @@ test('old engineers table gets year and bio from shifts.js, and the archive tabl
     CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     INSERT INTO engineers (name, email) VALUES ('Zoe Paley', 'z@colby.edu'), ('Someone New', 'n@colby.edu');
     INSERT INTO shifts (engineer_id, day, start_hour, length) VALUES (1, 3, 16, 4);
-    INSERT INTO bookings (start_time, name, email, to_accomplish) VALUES ('2026-12-01T15:00', 'Kept', 'k@colby.edu', 'x');
+    INSERT INTO bookings (start_time, name, email, to_accomplish) VALUES ('2026-12-01T15:00', 'Kept', 'k@colby.edu', 'x'),
+      ('2026-12-02T16:00', 'On shift', 's@colby.edu', 'x');
   `);
   old.close();
 
@@ -35,7 +36,9 @@ test('old engineers table gets year and bio from shifts.js, and the archive tabl
   assert.match(engineers[0].bio, /Steely Dan/);
   assert.deepEqual(engineers[1], { name: 'Someone New', year: '', bio: '' });
   assert.equal(db.prepare('SELECT count(*) AS n FROM shifts').get().n, 1);
-  assert.equal(db.prepare('SELECT name FROM bookings').get().name, 'Kept');
+  assert.equal(db.prepare('SELECT name FROM bookings ORDER BY id').get().name, 'Kept');
+  // bookings get a length: the shift's on Wednesday 4 pm, else 1 hour
+  assert.deepEqual(db.prepare('SELECT length FROM bookings ORDER BY id').all().map((b) => b.length), [1, 4]);
   assert.equal(db.prepare('SELECT count(*) AS n FROM news').get().n, 2);
   assert.equal(db.prepare('SELECT title FROM playlists ORDER BY id DESC').get().title, 'Studio Fall 2026');
 });
