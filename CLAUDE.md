@@ -1,13 +1,14 @@
 # Colby Studio
 
-Booking site for the Studio at Colby.
+Booking site for the Studio at Colby. **Read `AGENTS.md` first**: workflow (branch → PR → merge auto-deploys), testing and rules.
 
 - `colby-studio-web/` — React + Vite front end (`src/pages`, `src/components`, `src/styles`, brand tokens in `src/index.css`)
 - `server/` — Express API with SQLite (`bookings.db`), mailer, admin auth and site password gate (`middleware/`)
 
 ## Commands
 - `npm run dev` (repo root) — runs the front end (port 5173) and the API (port 3001) together
-- `npm --prefix colby-studio-web run build` / `lint` / `test` / `test:e2e` (Playwright; CI runs test + test:e2e on every push)
+- `npm --prefix server test` — API tests on a throwaway database
+- `npm --prefix colby-studio-web run build` / `lint` / `test` / `test:e2e` (Playwright; CI runs server test + test + test:e2e on every push)
 
 ## Secrets — never read `.env`
 - Do not open, cat, grep, print or edit `server/.env` or any `.env*` file. Access is denied in `.claude/settings.json`.

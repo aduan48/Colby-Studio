@@ -285,6 +285,7 @@ npm run build && npm run preview
 ### Tests and CI
 
 ```bash
+npm --prefix server test    # API tests (node:test, throwaway database)
 cd colby-studio-web
 npm test -- --run           # unit tests (Vitest)
 npx playwright install chromium   # once, to download the test browser
@@ -293,7 +294,9 @@ npm run test:e2e            # end-to-end tests (Playwright)
 
 The end-to-end tests build the site, start the real API on a throwaway database, and click through it in Chromium: unlocking the site, booking a studio session (and checking the slot can't be booked twice), finding that booking on the admin page, sending a live-recording request, sending the contact form, and running the admin page (adding an engineer and opening their About-page slide, adding a shift from the calendar, booking and editing a session, and deleting the engineer). `NODE_ENV=test` swaps Gmail for a fake mailer and the tests blank out `GOOGLE_SCRIPT_URL`, so running them never sends email, writes to the Google Sheet, or touches `bookings.db`.
 
-GitHub Actions (`.github/workflows/ci.yml`) runs the unit and end-to-end tests on every push and pull request. If they fail, the Playwright report is attached to the run.
+The server tests start the real API on a throwaway database and check what the browser can't easily reach: every admin route refuses visitors who aren't signed in, each admin form rejects bad input, students can't book past the cutoff, the About page list never includes emails, and an older database upgrades without losing shifts or bookings.
+
+GitHub Actions (`.github/workflows/ci.yml`) runs the server, unit and end-to-end tests on every push and pull request. If they fail, the Playwright report is attached to the run.
 
 **Automatic deploys (optional).** After tests pass on `main`, the workflow can run `~/deploy.sh` on the server for you. It stays off until you set it up in the GitHub repo under *Settings → Secrets and variables → Actions*:
 
