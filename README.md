@@ -115,6 +115,7 @@ Colby-Studio/
 | `/privacy-policy` | `pages/PrivacyPolicy.jsx` | How booking data is stored and used |
 | `/admin` | `pages/Admin.jsx` | Password-protected dashboard for bookings, engineers, shifts (`components/ShiftCalendar.jsx`), the booking window, and an Overview of how the studio is used (`components/AdminOverview.jsx`) |
 | `/admin/archive` | `pages/Admin.jsx` | The same dashboard for the Archive page: news stories and playlists |
+| any other address | `pages/NotFound.jsx` | The 404 page ("Wrong track") |
 
 `components/SiteGate.jsx` wraps the whole app in `App.jsx` and shows a password screen until the site is unlocked.
 

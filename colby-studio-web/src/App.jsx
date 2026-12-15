@@ -17,6 +17,7 @@ const Booking = lazy(() => import('./pages/Booking'));
 const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy'));
 const Archive = lazy(() => import('./pages/Archive'));
 const Admin = lazy(() => import('./pages/Admin'));
+const NotFound = lazy(() => import('./pages/NotFound'));
 
 /** Wraps a page in the transition + a placeholder while its code downloads */
 const page = (el) => (
@@ -53,6 +54,7 @@ function AnimatedRoutes() {
         <Route path="/archive" element = {page(<Archive />)} />
         <Route path="/admin" element={page(<Admin />)} />
         <Route path="/admin/archive" element={page(<Admin section="archive" />)} />
+        <Route path="*" element={page(<NotFound />)} />
       </Routes>
     </AnimatePresence>
   );

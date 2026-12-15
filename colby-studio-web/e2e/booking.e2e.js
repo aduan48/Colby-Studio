@@ -279,6 +279,14 @@ test('the overview shows booked hours, who books the most, and site visits', asy
   await admin.dispose();
 });
 
+test('an unknown address shows the 404 page, with a way back home', async ({ page }) => {
+  await unlock(page, '/no-such-page');
+  await expect(page.getByRole('heading', { name: 'Wrong track' })).toBeVisible();
+  await page.getByRole('link', { name: 'Back to home' }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole('heading', { name: 'Wrong track' })).toHaveCount(0);
+});
+
 /** An API client that's past the site gate and signed in as admin */
 async function adminRequest(baseURL) {
   const ctx = await request.newContext({ baseURL });
