@@ -5,6 +5,7 @@ import availabilityRoutes from './routes/availability.js';
 import bookingRoutes from './routes/bookings.js';
 import eventBookingRoutes from './routes/eventBookings.js';
 import contactRoutes from './routes/contact.js';
+import engineerRoutes from './routes/engineers.js';
 import { adminAuthRoutes } from './middleware/adminAuth.js';
 import adminRoutes from './routes/admin.js';
 
@@ -23,6 +24,7 @@ app.use('/api/availability', availabilityRoutes);
 app.use('/api/bookings', bookingRoutes);
 app.use('/api/eventbookings', eventBookingRoutes);
 app.use('/api/contact', contactRoutes);
+app.use('/api/engineers', engineerRoutes);
 
 const PORT = process.env.PORT || 3001;
 const HOST = process.env.HOST || '127.0.0.1'; // only reachable through Nginx

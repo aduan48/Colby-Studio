@@ -14,9 +14,12 @@ const SLOTS = [
   { start: '2026-11-16T14:00:00', manager: 'Anna', available: false },
 ];
 
-/** Fake backend: answers /api/availability and /api/bookings */
+/** Fake backend: answers /api/availability (and its last-day cutoff) and /api/bookings */
 function mockApi({ bookingOk = true, bookingBody = { ok: true }, slots = SLOTS } = {}) {
   const fetchMock = vi.fn(async (url) => {
+    if (url === '/api/availability/last-day') {
+      return { ok: true, json: async () => ({ lastDay: '2026-12-12' }) };
+    }
     if (url.startsWith('/api/availability')) {
       return { ok: true, json: async () => slots };
     }
@@ -173,7 +176,7 @@ describe('Booking page', () => {
 
     expect(await screen.findByText('That slot was just taken.')).toBeInTheDocument();
 
-    const availabilityCalls = fetchMock.mock.calls.filter(([url]) => url.startsWith('/api/availability'));
+    const availabilityCalls = fetchMock.mock.calls.filter(([url]) => url.startsWith('/api/availability?'));
     expect(availabilityCalls).toHaveLength(2); // once on load, once after the failure
   });
 

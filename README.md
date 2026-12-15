@@ -4,7 +4,7 @@
 
 **A booking platform for Colby College's student-run recording studio.**
 
-Students pick a day, choose an open time slot with a student engineer, and get a confirmation email. Managers see every booking in a shared Google Sheet and can review or remove bookings from a password-protected admin page.
+Students pick a day, choose an open time slot with a student engineer, and get a confirmation email. Managers see every booking in a shared Google Sheet and run the studio day to day (bookings, engineers, shifts and the booking window) from a password-protected admin page, without touching code.
 
 ![React](https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)
 ![Vite](https://img.shields.io/badge/Vite-646CFF?style=for-the-badge&logo=vite&logoColor=white)
@@ -26,7 +26,7 @@ Students pick a day, choose an open time slot with a student engineer, and get a
 - **No double bookings.** `start_time` is `UNIQUE` in the database, so two people can't book the same slot even if they submit at the same moment. When a slot is taken, the frontend refreshes availability and greys it out.
 - **Forms remember your answers.** Booking details are saved in `localStorage`, so a refresh doesn't wipe a half-finished form. Saved dates that have passed are cleared on load.
 - **Bookings reach the people who need them.** Each booking is saved to the database, emailed to the student, and added to a Google Sheet the managers already use.
-- **Admin dashboard.** A password-protected `/admin` page lists every session and event booking, shows each one in full, and can delete them.
+- **Admin dashboard.** A password-protected `/admin` page where staff create, edit and delete bookings, manage engineers and their About-page bios, lay out the weekly shifts on a calendar, and set the last day students can book.
 - **Site lock for development.** While the site is under construction, the whole site and API sit behind a password checked on the server.
 - **Fast and accessible.** Pages are lazy-loaded, motion respects `prefers-reduced-motion`, and the forms and carousels support the keyboard.
 - **Production deployment.** Nginx serves the React build and proxies the API on AWS Lightsail. PM2 keeps the server running, and a one-command deploy script handles updates.
@@ -82,14 +82,16 @@ Colby-Studio/
 │   │   ├── siteLock.js        # Site-wide password lock (remove at launch)
 │   │   └── adminAuth.js       # Admin login, sessions, rate limiting
 │   ├── routes/
-│   │   ├── availability.js    # GET open time slots for a date
+│   │   ├── availability.js    # GET open time slots for a date, and the last bookable day
 │   │   ├── bookings.js        # POST a studio session booking
 │   │   ├── eventBookings.js   # POST a live-recording / event request
 │   │   ├── contact.js         # POST a contact-form message
-│   │   └── admin.js           # List, inspect and delete bookings (admin only)
-│   ├── db.js                  # Opens bookings.db and creates tables
+│   │   ├── engineers.js       # GET engineers with a bio, for the About page
+│   │   └── admin.js           # Create, edit and delete bookings, engineers and shifts (admin only)
+│   ├── db.js                  # Opens bookings.db, creates tables, fills them from shifts.js on first run
 │   ├── bookings.db            # SQLite database
-│   ├── shifts.js              # Array of all avaliable shifts and information about studio managers  
+│   ├── slots.js               # Turns the weekly shifts into bookable slots for a date
+│   ├── shifts.js              # Starting schedule and bios, copied into the database once (then edit in admin)
 │   └── .env                   # Secrets (git-ignored)
 │
 └── asset-library/             # Brand assets
@@ -100,13 +102,13 @@ Colby-Studio/
 | Route | File | Purpose |
 |---|---|---|
 | `/` | `pages/Home.jsx` | Hero, info, how it works, music carousel, contact |
-| `/about` | `pages/About.jsx` | Editorial page about the studio, engineers, Mix Club |
+| `/about` | `pages/About.jsx` | Editorial page about the studio, engineers (loaded from the database), Mix Club |
 | `/archive` | `pages/Archive.jsx` | News coverage and embedded Samply playlists |
 | `/booking` | `pages/BookingsPage.jsx` | Choose between studio time and a special request |
 | `/studio-booking` | `pages/Booking.jsx` | Calendar, time slots, and booking form |
 | `/special-request` | `pages/Request.jsx` | Live recording / event request form |
 | `/privacy-policy` | `pages/PrivacyPolicy.jsx` | How booking data is stored and used |
-| `/admin` | `pages/Admin.jsx` | Password-protected dashboard to view and delete bookings |
+| `/admin` | `pages/Admin.jsx` | Password-protected dashboard for bookings, engineers, shifts (`components/ShiftCalendar.jsx`) and the booking window |
 
 `components/SiteGate.jsx` wraps the whole app in `App.jsx` and shows a password screen until the site is unlocked.
 
@@ -117,7 +119,9 @@ Colby-Studio/
 | Method | Endpoint | Description |
 |---|---|---|
 | `GET` | `/api/availability?date=YYYY-MM-DD` | Returns that day's slots: `[{ start, manager, available }]` |
-| `POST` | `/api/bookings` | Creates a session booking, emails the student, and adds it to the Sheet |
+| `GET` | `/api/availability/last-day` | The last date students can book: `{ lastDay: "YYYY-MM-DD" }` |
+| `GET` | `/api/engineers` | Engineers with a bio, for the About page: `[{ id, name, year, bio }]` (no emails) |
+| `POST` | `/api/bookings` | Creates a session booking (the slot must be on the schedule, in the future and before the last day), emails the student, and adds it to the Sheet |
 | `POST` | `/api/eventbookings` | Creates an event / live recording request |
 | `POST` | `/api/contact` | Sends a contact-form message |
 
@@ -135,10 +139,15 @@ Colby-Studio/
 | `GET` | `/api/admin/auth/session` | Returns `{ ok: true }` if signed in as admin |
 | `POST` | `/api/admin/auth/login` | Body `{ password }`. Starts an 8-hour admin session |
 | `POST` | `/api/admin/auth/logout` | Ends the admin session |
-| `GET` | `/api/admin/types` | Lists the booking types the dashboard can show (`sessions`, `events`) |
-| `GET` | `/api/admin/:type` | Every row of that type, newest first |
+| `GET` | `/api/admin/types` | Lists the dashboard's tabs (`sessions`, `engineers`, `shifts`) |
+| `GET` | `/api/admin/:type` | Every row of that type |
 | `GET` | `/api/admin/:type/:id` | One row in full |
-| `DELETE` | `/api/admin/:type/:id` | Deletes one row |
+| `POST` | `/api/admin/:type` | Creates a row. `409` if the time is already taken |
+| `PUT` | `/api/admin/:type/:id` | Edits a row |
+| `DELETE` | `/api/admin/:type/:id` | Deletes one row (an engineer's shifts go with them) |
+| `PUT` | `/api/admin/last-day` | Body `{ lastDay: "YYYY-MM-DD" }`. Sets the last date students can book |
+
+Staff bookings skip the schedule and past-date checks (for walk-ins and corrections), and don't send email or write to the Google Sheet.
 
 ### Database
 
@@ -154,7 +163,15 @@ The `bookings` table in `server/bookings.db`:
 | `equipment`, `reference_tracks` | TEXT | Optional |
 | `created_at` | TEXT | Set automatically |
 
-Tables are created automatically on first run (`CREATE TABLE IF NOT EXISTS`), so a new server needs no migration step.
+The other tables, all edited from the admin page:
+
+| Table | Columns | Notes |
+|---|---|---|
+| `engineers` | `id`, `name`, `email`, `year`, `bio` | Engineers with a `bio` appear on the About page, in `id` order. The email is cc'd on their bookings |
+| `shifts` | `id`, `engineer_id`, `day` (0 = Sun … 6 = Sat), `start_hour` (0–23), `length` | The weekly schedule. Each shift is one bookable slot per week. `UNIQUE (day, start_hour)`; deleting an engineer deletes their shifts |
+| `settings` | `key`, `value` | `last_day`: the last date students can book |
+
+Tables are created automatically on first run (`CREATE TABLE IF NOT EXISTS`), so a new server needs no migration step. The first time the `engineers` table is created, `db.js` fills `engineers`, `shifts` and `last_day` from `server/shifts.js`. After that, `shifts.js` is never read again, so deleting every engineer in admin doesn't bring them back.
 
 ---
 
@@ -190,7 +207,7 @@ Admins also need to pass the site lock first, because the admin routes are mount
 ### Safe database access (`routes/admin.js`)
 
 - Values such as `id` are passed as SQL parameters (`WHERE id = ?`), never pasted into the query, which prevents SQL injection.
-- Table names can't be parameters, so the admin routes only accept types from a fixed allowlist (`sessions` → `bookings`, `events` → `event_bookings`). Any other type returns `404`.
+- Table and column names can't be parameters, so the admin routes only accept types from a fixed allowlist (`sessions` → `bookings`, `engineers`, `shifts`), and each type's `clean()` validates the input and returns fixed column names. Any other type returns `404`.
 
 ### Cookie settings
 
@@ -274,7 +291,7 @@ npx playwright install chromium   # once, to download the test browser
 npm run test:e2e            # end-to-end tests (Playwright)
 ```
 
-The end-to-end tests build the site, start the real API on a throwaway database, and click through it in Chromium: unlocking the site, booking a studio session (and checking the slot can't be booked twice), finding that booking on the admin page, sending a live-recording request, and sending the contact form. `NODE_ENV=test` swaps Gmail for a fake mailer and the tests blank out `GOOGLE_SCRIPT_URL`, so running them never sends email, writes to the Google Sheet, or touches `bookings.db`.
+The end-to-end tests build the site, start the real API on a throwaway database, and click through it in Chromium: unlocking the site, booking a studio session (and checking the slot can't be booked twice), finding that booking on the admin page, sending a live-recording request, sending the contact form, and running the admin page (adding an engineer and opening their About-page slide, adding a shift from the calendar, booking and editing a session, and deleting the engineer). `NODE_ENV=test` swaps Gmail for a fake mailer and the tests blank out `GOOGLE_SCRIPT_URL`, so running them never sends email, writes to the Google Sheet, or touches `bookings.db`.
 
 GitHub Actions (`.github/workflows/ci.yml`) runs the unit and end-to-end tests on every push and pull request. If they fail, the Playwright report is attached to the run.
 
@@ -368,18 +385,19 @@ The admin login keeps working on its own after the site lock is gone.
 | Task | Where |
 |---|---|
 | Change colors or fonts site-wide | `colby-studio-web/src/index.css` (`:root` variables) |
-| Add or edit an engineer | `ENGINEERS` array in `pages/About.jsx` |
+| Add, edit or remove an engineer (and their About page bio) | Admin page → **Engineers** |
 | Add a news story or playlist | `NEWS` and `PLAYLISTS` arrays in `pages/Archive.jsx` |
-| Change which days can be booked | `disabled` prop on `<DayPicker>` in `pages/Booking.jsx` |
-| Change available time slots | `server/shifts.js` |
+| Open bookings for a new semester | Admin page → **Students can book up to** |
+| Change available time slots | Admin page → **Shifts** (click an empty hour to add, a shift to edit) |
+| Add, move or cancel a booking | Admin page → **Sessions** |
 | Edit the confirmation email | `server/routes/bookings.js`, `server/routes/eventBookings.js` or `server/routes/contact.js` |
-| Show another table on the admin page | Add it to the `TABLES` allowlist in `server/routes/admin.js` |
+| Show another table on the admin page | Add it to `TYPES` in `server/routes/admin.js` and `TABS` in `pages/Admin.jsx` |
 | Change the site or admin password | Edit `server/.env`, then `pm2 restart studio-api --update-env` |
 | Change how long logins last | `maxAge` in `siteLock.js` (30 days) or `SESSION_MS` in `adminAuth.js` (8 hours) |
 | Add a page | Create `pages/NewPage.jsx`, add a lazy import and `<Route>` in `App.jsx`, link it in `Footer.jsx` and `Navbar.jsx` |
 | Add a footer link | `COLUMNS` array in `components/Footer.jsx` |
 
-> Deleting a booking on the admin page only removes the database row. It doesn't remove the row from the Google Sheet or email the student.
+> Creating, editing or deleting a booking on the admin page only changes the database. It doesn't update the Google Sheet or email the student.
 
 ### Server commands
 

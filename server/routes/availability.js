@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import db from '../db.js';
+import db, { getLastDay } from '../db.js';
 import { slotsForDate } from '../slots.js';
 
 const router = Router();
@@ -20,6 +20,9 @@ const router = Router();
  *
  * Responds with 400 if the date is missing or not in YYYY-MM-DD format.
  */
+/** GET /api/availability/last-day -> { lastDay: "YYYY-MM-DD" | null }, the last bookable date (set on the admin page) */
+router.get('/last-day', (req, res) => res.json({ lastDay: getLastDay() }));
+
 router.get('/', (req, res) => {
   const { date } = req.query; //reads the date
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'Bad date' }); //validates the dat format

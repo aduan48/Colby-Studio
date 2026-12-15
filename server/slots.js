@@ -1,12 +1,9 @@
-import shifts from './shifts.js';
-
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+import db from './db.js';
 
 /**
  * Builds the list of bookable slots for a single date from the weekly shift schedule.
  *
- * shifts.js holds the studio's recurring weekly schedule, one entry per shift:
- *   { Manager: 'Jordan', Day: 'Mon',  Email: 'jordan@colby.edu', 'Time-Start': 14, Length: 1,}
+ * The shifts table holds the studio's recurring weekly schedule (edited on the admin page).
  * This function finds the shifts that fall on the given date's weekday and turns each
  * one into a dated slot. It's the single source of truth for which slots exist: both
  * the availability route and the bookings route use it.
@@ -22,13 +19,14 @@ export function slotsForDate(dateStr) {
   const date = new Date(y, m - 1, d);
   if (date.getMonth() !== m - 1) return [];
 
-  const day = DAYS[date.getDay()];
-  return shifts
-    .filter(s => s.Day === day)
-    .map(s => ({
-      start: `${dateStr}T${String(s['Time-Start']).padStart(2, '0')}:00`,
-      length: s.Length,
-      manager: s.Manager,
-      managerEmail: s.Email,
-    }));
+  return db.prepare(`
+    SELECT s.start_hour, s.length, e.name, e.email
+    FROM shifts s JOIN engineers e ON e.id = s.engineer_id
+    WHERE s.day = ? ORDER BY s.start_hour
+  `).all(date.getDay()).map(s => ({
+    start: `${dateStr}T${String(s.start_hour).padStart(2, '0')}:00`,
+    length: s.length,
+    manager: s.name,
+    managerEmail: s.email,
+  }));
 }

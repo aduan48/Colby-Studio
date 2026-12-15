@@ -1,44 +1,145 @@
 import express from 'express';
 import db from '../db.js'; // your better-sqlite3 instance
 import { requireAdmin } from '../middleware/adminAuth.js';
+import { cleanBooking } from './bookings.js';
+
+const clip = (s, max) => String(s ?? '').trim().slice(0, max);
+/** A whole number in [min, max] from a number or numeric string, else null (blank and null are not 0) */
+const int = (v, min, max) => {
+  const n = typeof v === 'number' || (typeof v === 'string' && v.trim()) ? Number(v) : NaN;
+  return Number.isInteger(n) && n >= min && n <= max ? n : null;
+};
 
 /**
- * Tabs shown on the admin page -> real table names.
- * Only these tables can be reached; table names can't be SQL parameters,
- * so this allowlist is what keeps the queries safe.
+ * Tabs shown on the admin page -> real table, how the list is read, and how a create/edit is checked.
+ * Only these tables can be reached; table and column names can't be SQL parameters,
+ * so this allowlist (and the fixed column names clean() returns) is what keeps the queries safe.
+ * clean(body) returns { row } (column -> value) or { error }.
  */
-const TABLES = {
-  sessions: 'bookings',
+const TYPES = {
+  sessions: {
+    table: 'bookings',
+    list: 'SELECT * FROM bookings ORDER BY start_time DESC',
+    // staff may book any time, even off the schedule or in the past (e.g. logging a walk-in)
+    clean: (b) => {
+      if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(b.start_time ?? '')) return { error: 'Pick a date and time' };
+      const { row, error } = cleanBooking({
+        name: b.name, email: b.email, musicMajor: b.music_major, toAccomplish: b.to_accomplish,
+        equipment: b.equipment, referenceTracks: b.reference_tracks,
+      });
+      return error ? { error } : { row: { start_time: b.start_time, ...row } };
+    },
+  },
+  engineers: {
+    table: 'engineers',
+    list: 'SELECT * FROM engineers ORDER BY id', // id order = About page order
+    clean: (b) => {
+      const row = { name: clip(b.name, 100), email: clip(b.email, 200), year: clip(b.year, 4), bio: clip(b.bio, 3000) };
+      if (!row.name) return { error: 'Please enter a name' };
+      if (!/^\S+@\S+\.\S+$/.test(row.email)) return { error: 'Please enter a valid email' };
+      return { row };
+    },
+  },
+  shifts: {
+    table: 'shifts',
+    list: `SELECT s.id, e.name AS engineer, substr('SunMonTueWedThuFriSat', s.day * 3 + 1, 3) AS weekday,
+                  s.start_hour, s.length, s.engineer_id, s.day
+           FROM shifts s JOIN engineers e ON e.id = s.engineer_id
+           ORDER BY s.day, s.start_hour`,
+    clean: (b) => {
+      const row = {
+        engineer_id: int(b.engineer_id, 1, Number.MAX_SAFE_INTEGER),
+        day: int(b.day, 0, 6),
+        start_hour: int(b.start_hour, 0, 23),
+        length: int(b.length, 1, 24),
+      };
+      if (!row.engineer_id) return { error: 'Pick an engineer' };
+      if (row.day === null) return { error: 'Pick a day' };
+      if (row.start_hour === null) return { error: 'Start hour must be 0–23' };
+      if (row.length === null || row.start_hour + row.length > 24) return { error: 'Shift must end by midnight' };
+      return { row };
+    },
+  },
 };
 
 const router = express.Router();
 router.use(requireAdmin); // every route below needs an admin session
 
-const tableFor = (req, res) => {
-  const table = TABLES[req.params.type];
-  if (!table) res.status(404).json({ error: 'Unknown type' });
-  return table;
+const typeFor = (req, res) => {
+  const type = TYPES[req.params.type];
+  if (!type) res.status(404).json({ error: 'Unknown type' });
+  return type;
 };
 
-router.get('/types', (req, res) => res.json(Object.keys(TABLES)));
+/** Turns a failed write into a message staff can act on */
+const writeError = (res, e) => {
+  if (e.code === 'SQLITE_CONSTRAINT_UNIQUE')
+    return res.status(409).json({ error: 'That time is already taken' });
+  if (e.code === 'SQLITE_CONSTRAINT_FOREIGNKEY')
+    return res.status(400).json({ error: 'That engineer no longer exists' });
+  console.error(e);
+  res.status(500).json({ error: 'Server error' });
+};
+
+router.get('/types', (req, res) => res.json(Object.keys(TYPES)));
+
+/** PUT /api/admin/last-day { lastDay: "YYYY-MM-DD" } sets the last date students can book */
+router.put('/last-day', (req, res) => {
+  const { lastDay } = req.body ?? {};
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(lastDay ?? '')) return res.status(400).json({ error: 'Pick a date' });
+  db.prepare(`INSERT INTO settings (key, value) VALUES ('last_day', ?)
+              ON CONFLICT (key) DO UPDATE SET value = excluded.value`).run(lastDay);
+  res.json({ lastDay });
+});
 
 router.get('/:type', (req, res) => {
-  const table = tableFor(req, res);
-  if (!table) return;
-  res.json(db.prepare(`SELECT * FROM ${table} ORDER BY id DESC`).all());
+  const type = typeFor(req, res);
+  if (!type) return;
+  res.json(db.prepare(type.list).all());
 });
 
 router.get('/:type/:id', (req, res) => {
-  const table = tableFor(req, res);
-  if (!table) return;
-  const row = db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(req.params.id);
+  const type = typeFor(req, res);
+  if (!type) return;
+  const row = db.prepare(`SELECT * FROM ${type.table} WHERE id = ?`).get(req.params.id);
   row ? res.json(row) : res.status(404).json({ error: 'Not found' });
 });
 
+router.post('/:type', (req, res) => {
+  const type = typeFor(req, res);
+  if (!type) return;
+  const { row, error } = type.clean(req.body ?? {});
+  if (error) return res.status(400).json({ error });
+  const cols = Object.keys(row);
+  try {
+    const { lastInsertRowid } = db
+      .prepare(`INSERT INTO ${type.table} (${cols}) VALUES (${cols.map(() => '?')})`)
+      .run(...Object.values(row));
+    res.status(201).json({ id: lastInsertRowid });
+  } catch (e) {
+    writeError(res, e);
+  }
+});
+
+router.put('/:type/:id', (req, res) => {
+  const type = typeFor(req, res);
+  if (!type) return;
+  const { row, error } = type.clean(req.body ?? {});
+  if (error) return res.status(400).json({ error });
+  try {
+    const { changes } = db
+      .prepare(`UPDATE ${type.table} SET ${Object.keys(row).map((c) => `${c} = ?`)} WHERE id = ?`)
+      .run(...Object.values(row), req.params.id);
+    changes ? res.json({ ok: true }) : res.status(404).json({ error: 'Not found' });
+  } catch (e) {
+    writeError(res, e);
+  }
+});
+
 router.delete('/:type/:id', (req, res) => {
-  const table = tableFor(req, res);
-  if (!table) return;
-  const { changes } = db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(req.params.id);
+  const type = typeFor(req, res);
+  if (!type) return;
+  const { changes } = db.prepare(`DELETE FROM ${type.table} WHERE id = ?`).run(req.params.id);
   changes ? res.json({ ok: true }) : res.status(404).json({ error: 'Not found' });
 });
 

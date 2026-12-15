@@ -11,8 +11,6 @@ const MUSIC_OPTIONS = [
   { value: 'neither', label: 'Neither' },
 ];
 
-const LAST_DAY = new Date(2026, 11, 12); //the last avaiable date to pick slots
-
 /** Like useState, but loads from and saves to localStorage 
  * On first load: it looks for a saved value under key. If it finds one, it uses that. Otherwise, it uses initial.
 */
@@ -44,6 +42,7 @@ function useLocalStorage(key, initial) {
 export default function Booking() {
   const [slots, setSlots] = useState([]);//Time slots for the selected day, from the server
   const [status, setStatus] = useState('');//the state of the request sent to the back end
+  const [lastDay, setLastDay] = useState(null);//the last bookable date, set on the admin page (null until loaded)
 
   const [dayStr, setDayStr] = useLocalStorage('booking:day', null);//The selected day, stored as a string
   const day = dayStr ? new Date(dayStr) : undefined;
@@ -73,8 +72,12 @@ export default function Booking() {
     setSelected((sel) => (data.some((s) => s.start === sel && s.available) ? sel : null));
   };
 
-  /** On first load, forget a saved day that's already in the past */
+  /** On first load, fetch the booking cutoff and forget a saved day that's already in the past */
   useEffect(() => {
+    fetch('/api/availability/last-day')
+      .then((r) => r.json())
+      .then((d) => d.lastDay && setLastDay(new Date(`${d.lastDay}T00:00`)))
+      .catch(() => {});
     const today = new Date(new Date().toDateString()); // midnight today
     if (day && day < today) {
       setDayStr(null);
@@ -148,10 +151,10 @@ export default function Booking() {
             onSelect={pickDay}
             defaultMonth={new Date()}
             startMonth={new Date()}   // can't go back to past months
-            endMonth={LAST_DAY}       // can't page past the cutoff month
+            endMonth={lastDay ?? undefined} // can't page past the cutoff month
             disabled={[
               { before: new Date() },
-              { after: LAST_DAY },
+              ...(lastDay ? [{ after: lastDay }] : []),
             ]}
           />
         </div>
