@@ -181,10 +181,75 @@
   overflow-wrap: anywhere;
 }
 
+.admin-tabs__new { margin-left: auto !important; }
+
+.admin-setting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+  font-size: 0.9rem;
+}
+
+.admin-setting input,
+.admin-form input,
+.admin-form select,
+.admin-form textarea {
+  padding: 10px 12px;
+  border: 1px solid var(--text);
+  border-radius: 10px;
+  font: inherit;
+  box-sizing: border-box;
+}
+
+.admin-form { display: grid; gap: 14px; }
+.admin-form > div { display: grid; gap: 4px; }
+.admin-form input, .admin-form select, .admin-form textarea { width: 100%; }
+
+.admin-form label {
+  color: var(--muted);
+  font: 500 0.7rem var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.admin-hint { color: var(--muted); font-size: 0.75rem; }
+
+.admin-link {
+  display: block;
+  margin-top: 14px;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.admin-table__actions { width: 1%; text-align: right; }
+
+.admin .admin-row-delete {
+  margin: 0;
+  padding: 4px 10px;
+  background: #fff;
+  color: #c0392b;
+  border: 1px solid #c0392b;
+  border-radius: 8px;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.admin .admin-row-delete:hover { background: #c0392b; color: #fff; }
+
 .admin-error { color: #c0392b; font-size: 0.85rem; }
 .admin-empty { padding: 24px; color: var(--muted); }
 
 @media (max-width: 800px) {
   .admin-body:has(.admin-detail) { grid-template-columns: 1fr; }
   .admin-detail { position: static; }
+}
+.admin .visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

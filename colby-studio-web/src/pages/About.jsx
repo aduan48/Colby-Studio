@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {NavLink} from 'react-router-dom'
 import MusicCarousel from '../components/MusicCarousel'
 import Contact from '../components/Contact'
@@ -28,45 +28,36 @@ const STEPS = [
   },
 ]
 
-const ENGINEERS = [
-  { name: 'Rafi Aronson',
-    year: '2027',
-    bio: 'Hey, my name is Rafi, I’m a senior and the VP of the Recording studio! Im experienced using Logic as my software of choice, but I am also comfortable with Pro Tools, FL, and Ableton. I am a producer first and foremost, but have studio experience with songwriting, vocal performance, instrumental recording, and sound design. My personal music is rooted in my foundation as a jazz pianist and hip hop producer, but I am fairly interdisciplinary in my approach to song creation. I love collaboration and want to help any student musician out in getting their works finished!',
-  }, 
-  { name: 'Anna Nelson',
-    year: '2029',
-    bio: 'I’m a sophomore double majoring in Environmental Science and Music. I love bossa nova, jazz, indie pop and alternative music. My favorite artists are Laufey, FINNEAS, and Clairo. I also play piano, guitar, and saxophone.',
-  },
-  { name: 'Henry Olson',
-    year: '2027',
-    bio: 'I am a senior at Colby College (Class of 2027) majoring in Computer Science with minors in Music and Mathematics. As one of the first students to use Colby’s recording studio, I have been an active member of the studio community since my sophomore year, spending countless hours recording, producing, and developing my skills as a musician and audio engineer. Now serving as president of the recording studio, I hope to foster a welcoming, collaborative environment where students of all musical backgrounds can explore their creativity, build technical skills, and bring their musical ideas to life. Outside the studio, I enjoy songwriting, composing, and playing a variety of instruments.',
-  },
-  { name: 'Sharvil Bijumalla',
-    year: '2028',
-    bio: 'I\'ve worked as a studio manager at Colby since my first year, engineering and producing sessions across singer-songwriter, house, and rock. I\'m comfortable in any genre, and my favorite artists are Daft Punk, Soundgarden, and Tyler, the Creator. I\'m also available for session work on guitar and bass. Whether you need live tracking, sample chopping, or mixing, I\'m happy to jump in.',
-  },
-  { name: 'Miles Romm',
-    year: '2029',
-    bio: 'Hi I’m miles Romm I’m class of 2029, I’m a singer/songwriter who plays guitar both acoustic and electric! Mainly I write music! Check out my Spotify at miles Romm! Check out my instagram milesrommmusic!',
-  },
-  { name: 'Zoe Paley',
-    year: '2028',
-    bio: 'I\'m a junior, and my music taste falls somewhere between Steely Dan, Adrianne Lenker and Better Oblivion Community Center. I\'m drawn to folk, folk-pop, rock and indie, so you\'re as likely to catch me with a stripped-back acoustic record as with a polished \'70s rock groove.',
-  }, 
-  
-]
-
 const SOFTWARE = [
   { name: 'Pro Tools' },
   { name: 'Ableton' },
   { name: 'Logic' },
 ]
 
-function EngineerCarousel({ engineers }) {
+/** Engineers and bios come from the admin page. A link like /about#engineer-3 opens that engineer's slide. */
+function EngineerCarousel() {
+  const [engineers, setEngineers] = useState([])
   const [i, setI] = useState(0)
   const [dir, setDir] = useState('next')
+  const ref = useRef(null)
   const n = engineers.length
   const e = engineers[i]
+
+  useEffect(() => {
+    fetch('/api/engineers')
+      .then((r) => r.json())
+      .then((list) => {
+        setEngineers(list)
+        const linked = list.findIndex((x) => `#engineer-${x.id}` === window.location.hash)
+        if (linked >= 0) {
+          setI(linked)
+          requestAnimationFrame(() => ref.current?.scrollIntoView({ block: 'center' }))
+        }
+      })
+      .catch(() => {})
+  }, [])
+
+  if (!e) return null
 
   const go = (step) => {
     setDir(step > 0 ? 'next' : 'prev')
@@ -74,21 +65,21 @@ function EngineerCarousel({ engineers }) {
   }
 
   return (
-    <div className="ap-carousel">
+    <div className="ap-carousel" id="engineers" ref={ref}>
       <button type="button" className="ap-carousel__btn" onClick={() => go(-1)} aria-label="Previous engineer">←</button>
 
       {/* hidden copies of every card share one grid cell, so the visible card is always as tall as the longest bio */}
       <div className="ap-engineer-stage">
         {engineers.map((x, j) => j !== i && (
-          <div key={x.name} className="ap-engineer ap-engineer--ghost" aria-hidden="true">
+          <div key={x.id} className="ap-engineer ap-engineer--ghost" aria-hidden="true">
             <h3>{x.name}</h3>
-            <p className="ap-engineer__year">Class of {x.year}</p>
+            {x.year && <p className="ap-engineer__year">Class of {x.year}</p>}
             <p>{x.bio}</p>
           </div>
         ))}
-        <div key={i} className={`ap-engineer ap-engineer--${dir}`}>
+        <div key={e.id} id={`engineer-${e.id}`} className={`ap-engineer ap-engineer--${dir}`}>
           <h3>{e.name}</h3>
-          <p className="ap-engineer__year">Class of {e.year}</p>
+          {e.year && <p className="ap-engineer__year">Class of {e.year}</p>}
           <p>{e.bio}</p>
         </div>
       </div>
@@ -200,7 +191,7 @@ function About() {
             production and performance.
           </p>
           
-           <EngineerCarousel engineers={ENGINEERS} />
+           <EngineerCarousel />
            <h3 className="ap-heading">Software</h3>
 
           <ul className="ap-tags" aria-label="Software the engineers know">

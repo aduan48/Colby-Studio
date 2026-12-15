@@ -1,5 +1,5 @@
 import { test, expect, request } from '@playwright/test';
-import { format } from 'date-fns';
+import { format, addDays, nextSaturday } from 'date-fns';
 import { SITE_PASSWORD, ADMIN_PASSWORD } from '../playwright.config.js';
 
 /**
@@ -10,6 +10,14 @@ import { SITE_PASSWORD, ADMIN_PASSWORD } from '../playwright.config.js';
  */
 
 const NAME = `E2E Tester ${Date.now()}`;
+
+// The fresh test database starts with the old cutoff date; open bookings for the next 60 days, as staff would
+test.beforeAll(async ({ baseURL }) => {
+  const admin = await adminRequest(baseURL);
+  const res = await admin.put('/api/admin/last-day', { data: { lastDay: format(addDays(new Date(), 60), 'yyyy-MM-dd') } });
+  expect(res.ok()).toBeTruthy();
+  await admin.dispose();
+});
 
 test('API stays locked without the site password', async ({ baseURL }) => {
   const anon = await request.newContext({ baseURL });
@@ -30,7 +38,7 @@ test('unlock, book a session, then find it in admin', async ({ page }) => {
 
   // 2. Find the first day after today, in the calendar, that has an open slot
   const day = await findBookableDay(page);
-  expect(day, 'No bookable day left in the calendar. Is LAST_DAY in Booking.jsx in the past?').toBeTruthy();
+  expect(day, 'No bookable day left in the calendar').toBeTruthy();
   await day.button.click();
   await expect(page.getByRole('heading', { name: format(day.date, 'EEEE, MMMM d') })).toBeVisible();
 
@@ -115,6 +123,86 @@ test('send the contact form', async ({ page }) => {
   await form.getByRole('button', { name: 'Send Message' }).click();
   await expect(form.getByText('Request sent! Check your email.')).toBeVisible();
 });
+
+test('admin manages engineers, shifts and bookings', async ({ page }) => {
+  const ENGINEER = `E2E Engineer ${Date.now()}`;
+  const saturday = format(nextSaturday(new Date()), 'yyyy-MM-dd'); // the seeded schedule has no Saturday shifts
+  const slotsOn = async (date) => (await page.request.get(`/api/availability?date=${date}`)).json();
+
+  await unlock(page, '/admin');
+  await page.locator('#admin-pw').fill(ADMIN_PASSWORD);
+  await page.getByRole('button', { name: 'Enter' }).click();
+
+  // 1. Add an engineer
+  await page.getByRole('button', { name: 'engineers' }).click();
+  await page.getByRole('button', { name: 'New engineer' }).click();
+  await page.getByLabel('Name', { exact: true }).fill(ENGINEER);
+  await page.getByLabel('Email', { exact: true }).fill('engineer@example.com');
+  await page.getByLabel('Class year').fill('2028');
+  await page.getByLabel('About page bio').fill('I record bands (e2e test).');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('row', { name: new RegExp(ENGINEER) })).toBeVisible();
+
+  // ...and the link from admin opens their slide on the About page
+  await page.getByRole('row', { name: new RegExp(ENGINEER) }).click();
+  const [about] = await Promise.all([
+    page.context().waitForEvent('page'),
+    page.getByRole('link', { name: /View on the About page/ }).click(),
+  ]);
+  await expect(about.getByRole('heading', { name: ENGINEER })).toBeVisible();
+  await expect(about.getByText('I record bands (e2e test).')).toBeVisible();
+  await about.close();
+
+  // 2. Click 10 am on Saturday in the calendar to give them a shift: it shows up on the booking page straight away
+  await page.getByRole('button', { name: 'shifts' }).click();
+  await page.getByRole('button', { name: 'Add a shift on Saturday at 10 am' }).click();
+  await expect(page.getByLabel('Day', { exact: true })).toHaveValue('6');
+  await expect(page.getByLabel('Start time')).toHaveValue('10');
+  await page.getByLabel('Engineer').selectOption({ label: ENGINEER });
+  await page.getByLabel('Length').selectOption({ label: '2 hours' });
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('button', { name: `${ENGINEER} Saturday 10 am–12 pm` })).toBeVisible();
+  expect(await slotsOn(saturday)).toContainEqual(expect.objectContaining({ start: `${saturday}T10:00`, manager: ENGINEER }));
+
+  // 3. A second shift at the same time is refused
+  await page.getByRole('button', { name: 'New shift' }).click();
+  await page.getByLabel('Engineer').selectOption({ label: ENGINEER });
+  await page.getByLabel('Day', { exact: true }).selectOption({ label: 'Saturday' });
+  await page.getByLabel('Start time').selectOption({ label: '10 am' });
+  await page.getByLabel('Length').selectOption({ label: '1 hour' });
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText('That time is already taken');
+
+  // 4. Book that slot for a student, then edit the booking
+  await page.getByRole('button', { name: 'sessions' }).click();
+  await page.getByRole('button', { name: 'New session' }).click();
+  await page.getByLabel('Date and time').fill(`${saturday}T10:00`);
+  await page.getByLabel('Name', { exact: true }).fill('Walk-in Student');
+  await page.getByLabel('Email', { exact: true }).fill('walkin@example.com');
+  await page.getByLabel('Goal').fill('Mix a track');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('row', { name: /Walk-in Student/ }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Walk-in Student (edited)');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('row', { name: /Walk-in Student \(edited\)/ })).toContainText(`${saturday}T10:00`);
+  expect(await slotsOn(saturday)).toContainEqual(expect.objectContaining({ start: `${saturday}T10:00`, available: false }));
+
+  // 5. Deleting the engineer (straight from the table) removes their shift and their About page bio
+  await page.getByRole('button', { name: 'engineers' }).click();
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: `Delete ${ENGINEER}` }).click();
+  await expect(page.getByRole('row', { name: new RegExp(ENGINEER) })).toHaveCount(0);
+  expect((await slotsOn(saturday)).some((s) => s.manager === ENGINEER)).toBe(false);
+  expect((await (await page.request.get('/api/engineers')).json()).some((e) => e.name === ENGINEER)).toBe(false);
+});
+
+/** An API client that's past the site gate and signed in as admin */
+async function adminRequest(baseURL) {
+  const ctx = await request.newContext({ baseURL });
+  await ctx.post('/api/unlock', { data: { password: SITE_PASSWORD } });
+  await ctx.post('/api/admin/auth/login', { data: { password: ADMIN_PASSWORD } });
+  return ctx;
+}
 
 /** Opens a page and gets past the site password gate */
 async function unlock(page, path) {

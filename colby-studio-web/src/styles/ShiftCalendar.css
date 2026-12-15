@@ -1,0 +1,70 @@
+.shift-cal-wrap {
+  overflow-x: auto; /* on phones the week scrolls sideways instead of squashing */
+  border: 1px solid #e2e2e2;
+  border-radius: 12px;
+}
+
+.shift-cal {
+  display: grid;
+  grid-template-columns: 56px repeat(7, minmax(90px, 1fr));
+  min-width: 700px;
+}
+
+.shift-cal__day {
+  padding: 10px 0;
+  background: #fafafa;
+  border-bottom: 1px solid #e2e2e2;
+  text-align: center;
+  font: 500 0.72rem var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.shift-cal__hour {
+  padding: 2px 8px 0 0;
+  color: #6b6b76;
+  font: 0.7rem var(--mono);
+  text-align: right;
+}
+
+.shift-cal .shift-cal__cell {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid #f0f0f0;
+  border-left: 1px solid #f0f0f0;
+  border-radius: 0;
+  cursor: copy;
+}
+
+.shift-cal .shift-cal__cell:hover,
+.shift-cal .shift-cal__cell:focus-visible {
+  background: #eef3ff;
+}
+
+.shift-cal .shift-cal__shift {
+  z-index: 1; /* above the empty cells it covers */
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 3px;
+  padding: 6px 8px;
+  background: var(--accent);
+  color: #fff;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  text-align: left;
+  font-size: 0.78rem;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.shift-cal .shift-cal__shift span { opacity: 0.85; font-size: 0.7rem; }
+
+.shift-cal .shift-cal__shift:hover { filter: brightness(1.1); }
+
+.shift-cal .shift-cal__shift.is-selected {
+  outline: 3px solid var(--text);
+  outline-offset: 1px;
+}

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import db from '../db.js';
+import db, { getLastDay } from '../db.js';
 import { mailer, escapeHtml, nl2br } from '../mailer.js';
 import { slotsForDate } from '../slots.js';
 
@@ -9,6 +9,25 @@ const MUSIC_OPTIONS = ['major', 'minor', 'undecided', 'neither']; //music opstio
 const SECRETARY_EMAIL = process.env.SECRETARY_EMAIL;// "zcpale29@colby.edu"
 const clip = (s, max) => String(s ?? '').trim().slice(0, max); //helper method that trims a srring to a certain size
 const GOOGLE_SCRIPT_URL = process.env.GOOGLE_SCRIPT_URL; //the sheet to send info to
+
+/**
+ * Trims and caps every booking field (shared with the admin page's create/edit).
+ * Returns { error } if a required field is missing, otherwise { row } with the table's columns.
+ */
+export function cleanBooking({ name, email, musicMajor, toAccomplish, equipment, referenceTracks } = {}) {
+  const row = {
+    name: clip(name, 100),
+    email: clip(email, 200),
+    music_major: MUSIC_OPTIONS.includes(musicMajor) ? musicMajor : 'undecided',
+    to_accomplish: clip(toAccomplish, 2000),
+    equipment: clip(equipment, 1000),
+    reference_tracks: clip(referenceTracks, 1000),
+  };
+  if (!row.name) return { error: 'Please enter your name' };
+  if (!/^\S+@\S+\.\S+$/.test(row.email)) return { error: 'Please enter a valid email' };
+  if (!row.to_accomplish) return { error: 'Please describe what you want to accomplish' };
+  return { row };
+}
 
 /**
  * POST /api/bookings
@@ -37,29 +56,26 @@ const GOOGLE_SCRIPT_URL = process.env.GOOGLE_SCRIPT_URL; //the sheet to send inf
  * since the database is the source of truth.
  */
 router.post('/', async (req, res) => {
-  const { start, name, email, musicMajor, toAccomplish, equipment, referenceTracks } = req.body ?? {};
+  const { start } = req.body ?? {};
   
   const STUDIO_EMAIL = process.env.STUDIO_EMAIL; 
 
   const date = typeof start === 'string' ? start.slice(0, 10) : null;
   const slot = date ? slotsForDate(date).find(s => s.start === start) : null; //find the matchign slot with the start time
 
-  //cleans the responses 
-  const cleanName = clip(name, 100);
-  const cleanEmail = clip(email, 200);
-  const cleanGoal = clip(toAccomplish, 2000);
-  const cleanEquipment = clip(equipment, 1000);
-  const cleanRefs = clip(referenceTracks, 1000);
-  const cleanMajor = MUSIC_OPTIONS.includes(musicMajor) ? musicMajor : 'undecided';
-
   //validates the selections
   if (!slot) return res.status(400).json({ error: 'That time slot does not exist' });
   // compare wall-clock strings in the studio's timezone; new Date(start) would use the server's zone (UTC in prod)
   const nowAtStudio = new Date().toLocaleString('sv-SE', { timeZone: 'America/New_York' }).replace(' ', 'T').slice(0, 16);
   if (start < nowAtStudio) return res.status(400).json({ error: 'That time has already passed' });
-  if (!cleanName) return res.status(400).json({ error: 'Please enter your name' });
-  if (!/^\S+@\S+\.\S+$/.test(cleanEmail)) return res.status(400).json({ error: 'Please enter a valid email' });
-  if (!cleanGoal) return res.status(400).json({ error: 'Please describe what you want to accomplish' });
+  const lastDay = getLastDay();
+  if (lastDay && date > lastDay) return res.status(400).json({ error: 'Bookings are closed for that date' });
+
+  //cleans the responses
+  const { row, error } = cleanBooking(req.body);
+  if (error) return res.status(400).json({ error });
+  const { name: cleanName, email: cleanEmail, music_major: cleanMajor, to_accomplish: cleanGoal,
+          equipment: cleanEquipment, reference_tracks: cleanRefs } = row;
 
   //inserts the new booking into the db
   try {
