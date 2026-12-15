@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { mailer, escapeHtml, nl2br } from '../mailer.js';
+import { mailer, escapeHtml, nl2br, sendReceipt } from '../mailer.js';
 
 const router = Router();
 
@@ -21,12 +21,13 @@ const SECRETARY_EMAIL = process.env.SECRETARY_EMAIL;// "zcpale29@colby.edu"
  *   1. Sanitizes the text fields (trims whitespace and caps each field's length).
  *   2. Validates the request: the date can't be in the past, and a name, a valid
  *      email, a goal, and a group name are required.
- *   3. Emails the request to the sender as a receipt, cc'ing the studio account
- *      and the secretary.
+ *   3. Emails the request to the studio account and the secretary (reply-to: the sender),
+ *      then sends the sender a fixed-text receipt with none of their own text in it.
  *
  * Responses:
  *   201 { ok: true }   request sent
  *   400 { error }      invalid or missing input
+ *   429 { error }      too many submissions from this IP (see middleware/rateLimit.js)
  *   500 { error }      the email failed to send (nothing is saved, so the request is lost)
  */
 router.post('/', async (req, res) => {
@@ -42,6 +43,9 @@ router.post('/', async (req, res) => {
   // compare YYYY-MM-DD strings in the studio's timezone; new Date(request_date) is UTC midnight, which made tomorrow "past" after 7pm
   const todayAtStudio = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/New_York' });
   if (!/^\d{4}-\d{2}-\d{2}$/.test(request_date)) return res.status(400).json({ error: 'Please pick a date' });
+  if (!/^\d{2}:\d{2}$/.test(start_time)) return res.status(400).json({ error: 'Please pick a start time' });
+  const hours = Number(duration);
+  if (!(hours > 0 && hours <= 24)) return res.status(400).json({ error: 'Duration must be between 0 and 24 hours' });
   if (request_date < todayAtStudio) return res.status(400).json({ error: 'That time has already passed' });
   if (!cleanName) return res.status(400).json({ error: 'Please enter your name' });
   if (!/^\S+@\S+\.\S+$/.test(cleanEmail)) return res.status(400).json({ error: 'Please enter a valid email' });
@@ -49,8 +53,8 @@ router.post('/', async (req, res) => {
   if (!cleanGroup) return res.status(400).json({ error: 'Please enter your group name' });
 
   const details = `
-    <p><b>When:</b> ${request_date} ${start_time} (${duration} hr)<br>
-       <b>Group:</b> ${cleanGroup}<br>
+    <p><b>When:</b> ${request_date} ${start_time} (${hours} hr)<br>
+       <b>Group:</b> ${escapeHtml(cleanGroup)}<br>
        <b>Goal:</b> ${nl2br(cleanGoal)}<br>
        <b>Equipment:</b> ${nl2br(cleanEquipment) || 'None'}<br>
        <b>Additional Information:</b> ${nl2br(cleanAdditional) || 'None'}</p>`;
@@ -58,9 +62,8 @@ router.post('/', async (req, res) => {
   try {
     await mailer.sendMail({
       from: `Studio at Colby <${process.env.STUDIO_EMAIL}>`,
-      replyTo: process.env.STUDIO_EMAIL,
-      to: cleanEmail,
-      cc: [process.env.GMAIL_USER, SECRETARY_EMAIL],
+      replyTo: cleanEmail, // staff reply straight to the visitor
+      to: [process.env.GMAIL_USER, SECRETARY_EMAIL].filter(Boolean),
       subject: `${cleanGroup} Live Recording Request for ${request_date} ${start_time}`,
       html: `<p>${escapeHtml(cleanName)} (${escapeHtml(cleanEmail)}) has requested a studio session on ${request_date} ${start_time}.</p>
         ${details}`,
@@ -69,7 +72,12 @@ router.post('/', async (req, res) => {
     console.error(e);
     return res.status(500).json({ error: 'Server error' });
   }
-    
+
+  // date and time passed the format checks above, so they are safe to include
+  await sendReceipt(cleanEmail, 'We got your live recording request',
+    `<p>Thanks! The Studio at Colby got your live recording request for ${request_date} at ${start_time}.</p>
+     <p>Staff will review it and confirm by email.</p>`);
+
   res.status(201).json({ ok: true });
 
 });

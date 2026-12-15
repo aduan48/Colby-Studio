@@ -189,3 +189,31 @@ test('staff bookings are validated, and can be off-schedule but never double-boo
   assert.equal((await call('GET', `/admin/sessions/${id}`)).body.name, 'Edited');
   assert.equal((await call('PUT', '/admin/sessions/999999', b)).status, 404);
 });
+
+test('live-recording requests reject a bad start time or duration', async () => {
+  const call = await visitor();
+  const r = {
+    request_date: daysFromNow(7), start_time: '19:00', duration: '2',
+    name: 'Ensemble', email: 'e@colby.edu', group: 'Band', toAccomplish: 'Record the concert',
+  };
+  assert.equal((await call('POST', '/eventbookings', { ...r, start_time: '<a href=x>hi</a>' })).status, 400);
+  assert.equal((await call('POST', '/eventbookings', { ...r, duration: '<b>' })).status, 400);
+  assert.equal((await call('POST', '/eventbookings', { ...r, duration: '0' })).status, 400);
+  assert.equal((await call('POST', '/eventbookings', r)).status, 201);
+});
+
+test('the contact form sends even with no secretary address set', async () => {
+  const call = await visitor();
+  assert.equal((await call('POST', '/contact', { name: 'A', email: 'a@colby.edu', message: 'Hi' })).status, 201);
+});
+
+// keep last: it uses up this IP's allowance for the email forms
+test('the email forms stop one IP after 20 submissions an hour', async () => {
+  const call = await visitor();
+  let status;
+  for (let i = 0; i < 25 && status !== 429; i++) {
+    status = (await call('POST', '/contact', { name: 'A', email: 'a@colby.edu', message: 'Hi' })).status;
+  }
+  assert.equal(status, 429);
+  assert.equal((await call('POST', '/eventbookings', {})).status, 429); // the limit covers both forms
+});

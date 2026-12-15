@@ -8,6 +8,7 @@ import contactRoutes from './routes/contact.js';
 import engineerRoutes from './routes/engineers.js';
 import { adminAuthRoutes } from './middleware/adminAuth.js';
 import adminRoutes from './routes/admin.js';
+import { formLimit } from './middleware/rateLimit.js';
 
 const app = express();
 app.set('trust proxy', 1); // behind Nginx: req.ip is the visitor, not 127.0.0.1
@@ -22,8 +23,8 @@ app.use('/api/admin', adminRoutes);
 
 app.use('/api/availability', availabilityRoutes);
 app.use('/api/bookings', bookingRoutes);
-app.use('/api/eventbookings', eventBookingRoutes);
-app.use('/api/contact', contactRoutes);
+app.use('/api/eventbookings', formLimit, eventBookingRoutes); // these two email the visitor's address
+app.use('/api/contact', formLimit, contactRoutes);
 app.use('/api/engineers', engineerRoutes);
 
 const PORT = process.env.PORT || 3001;
