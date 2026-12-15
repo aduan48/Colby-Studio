@@ -72,6 +72,8 @@ test('unlock, book a session, then find it in admin', async ({ page }) => {
   await expect(page.getByText('Wrong password')).toBeVisible();
   await page.locator('#admin-pw').fill(ADMIN_PASSWORD);
   await page.getByRole('button', { name: 'Enter' }).click();
+  await expect(page.getByText('Booked hours', { exact: true })).toBeVisible(); // admin opens on the Overview
+  await page.getByRole('button', { name: 'sessions' }).click();
   const row = page.getByRole('row', { name: new RegExp(NAME) });
   await expect(row).toBeVisible();
   await expect(row).toContainText(`${format(day.date, 'yyyy-MM-dd')}T${time}`);
@@ -194,6 +196,95 @@ test('admin manages engineers, shifts and bookings', async ({ page }) => {
   await expect(page.getByRole('row', { name: new RegExp(ENGINEER) })).toHaveCount(0);
   expect((await slotsOn(saturday)).some((s) => s.manager === ENGINEER)).toBe(false);
   expect((await (await page.request.get('/api/engineers')).json()).some((e) => e.name === ENGINEER)).toBe(false);
+});
+
+test('admin edits the archive on its own page, and the Archive page shows it', async ({ page }) => {
+  const STORY = `E2E Story ${Date.now()}`;
+  const PLAYLIST = `E2E Playlist ${Date.now()}`;
+
+  await unlock(page, '/admin/archive');
+  await page.locator('#admin-pw').fill(ADMIN_PASSWORD);
+  await page.getByRole('button', { name: 'Enter' }).click();
+  await expect(page.getByRole('button', { name: 'sessions' })).toHaveCount(0); // studio tabs stay on /admin
+  await expect(page.getByLabel('Students can book up to')).toHaveCount(0);
+
+  // 1. Add a news story
+  await page.getByRole('button', { name: 'news' }).click();
+  await page.getByRole('button', { name: 'New story' }).click();
+  await page.getByLabel('Headline').fill(STORY);
+  await page.getByLabel('Published in').fill('Colby Echo');
+  await page.getByLabel('Author').fill('E2E Writer');
+  await page.getByLabel('Date published').fill('2030-05-01');
+  await page.getByLabel('Link to the story').fill('https://colbyecho.news/e2e');
+  await page.getByLabel('Summary').fill('Written by the e2e test.');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('row', { name: new RegExp(STORY) })).toBeVisible();
+
+  // 2. Add a playlist with only the Samply share link
+  await page.getByRole('button', { name: 'playlists' }).click();
+  await page.getByRole('button', { name: 'New playlist' }).click();
+  await page.getByLabel('Title', { exact: true }).fill(PLAYLIST);
+  await page.getByLabel('Samply link').fill('https://samply.app/p/e2eTest123?si=x');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('row', { name: new RegExp(PLAYLIST) })).toBeVisible();
+
+  // 3. Both show on the public Archive page, newest first, with the playlist's player made from the share link
+  await page.goto('/archive');
+  await expect(page.locator('.news-item__title').first()).toHaveText(STORY);
+  await expect(page.getByText('May 1, 2030')).toBeVisible();
+  await expect(page.locator('.playlist__title').first()).toHaveText(PLAYLIST);
+  await expect(page.getByTitle(`${PLAYLIST} playlist`)).toHaveAttribute('src', 'https://samply.app/embed/e2eTest123');
+
+  // 4. Deleting them takes them off the Archive page
+  await page.goto('/admin/archive');
+  await page.getByRole('button', { name: 'news' }).click();
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: `Delete ${STORY}` }).click();
+  await expect(page.getByRole('row', { name: new RegExp(STORY) })).toHaveCount(0);
+  await page.getByRole('button', { name: 'playlists' }).click();
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: `Delete ${PLAYLIST}` }).click();
+  await expect(page.getByRole('row', { name: new RegExp(PLAYLIST) })).toHaveCount(0);
+  const { news, playlists } = await (await page.request.get('/api/archive')).json();
+  expect(news.some((n) => n.title === STORY) || playlists.some((p) => p.title === PLAYLIST)).toBe(false);
+});
+
+test('the overview shows booked hours, who books the most, and site visits', async ({ page, baseURL }) => {
+  const STUDENT = `E2E Regular ${Date.now()}`;
+  const yesterday = format(addDays(new Date(), -1), 'yyyy-MM-dd');
+  const admin = await adminRequest(baseURL);
+  const res = await admin.post('/api/admin/sessions', {
+    data: { start_time: `${yesterday}T03:00`, length: 3, name: STUDENT, email: `regular${Date.now()}@example.com`, to_accomplish: 'Mix' },
+  });
+  expect(res.ok()).toBeTruthy();
+  const { id } = await res.json();
+
+  await unlock(page, '/about'); // counts as a visit
+  await page.goto('/admin');
+  await page.locator('#admin-pw').fill(ADMIN_PASSWORD);
+  await page.getByRole('button', { name: 'Enter' }).click();
+
+  await expect(page.getByRole('row', { name: new RegExp(STUDENT) })).toContainText('3'); // the Overview is the first tab
+  await expect(page.getByText('Booked hours', { exact: true })).toBeVisible();
+  await expect(page.getByText('Site visits', { exact: true })).toBeVisible();
+  await expect(page.getByText(/^\d+ page views$/)).not.toHaveText('0 page views');
+  await expect(page.locator('.ov').getByText('About', { exact: true })).toBeVisible(); // in "Page views by page"
+
+  // a range without the booking leaves it out
+  await page.getByLabel('From', { exact: true }).fill('2020-01-01');
+  await page.getByLabel('To', { exact: true }).fill('2020-01-31');
+  await expect(page.getByRole('row', { name: new RegExp(STUDENT) })).toHaveCount(0);
+
+  await admin.delete(`/api/admin/sessions/${id}`);
+  await admin.dispose();
+});
+
+test('an unknown address shows the 404 page, with a way back home', async ({ page }) => {
+  await unlock(page, '/no-such-page');
+  await expect(page.getByRole('heading', { name: 'Wrong track' })).toBeVisible();
+  await page.getByRole('link', { name: 'Back to home' }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole('heading', { name: 'Wrong track' })).toHaveCount(0);
 });
 
 /** An API client that's past the site gate and signed in as admin */

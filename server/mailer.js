@@ -42,3 +42,18 @@ export const escapeHtml = s => s.replace(/[&<>"']/g, c =>
  * @returns {string} Escaped HTML with line breaks preserved
  */
 export const nl2br = s => escapeHtml(s).replace(/\n/g, '<br>');
+
+/**
+ * Sends a visitor a fixed-text receipt from the studio account. Never put the visitor's own
+ * text (name, message, group) in it: anyone can type any address into a form, so their text
+ * here would let strangers send their words to anyone from the studio's Gmail.
+ * A failed receipt is only logged; staff already have the request.
+ */
+export const sendReceipt = (to, subject, html) =>
+  mailer.sendMail({
+    from: `Studio at Colby <${process.env.STUDIO_EMAIL}>`,
+    replyTo: process.env.STUDIO_EMAIL,
+    to,
+    subject,
+    html,
+  }).catch((e) => console.error('Receipt failed:', e.message));

@@ -9,7 +9,8 @@ The booking site for the Studio at Colby: <https://thestudioatcolby.org>.
 
 - `colby-studio-web/`: React + Vite front end (`src/pages`, `src/components`, `src/styles`)
 - `server/`: Express API with SQLite (`server/bookings.db`, git-ignored)
-- Staff run the studio from `/admin`: bookings, engineers and bios, weekly shifts, and the last bookable day.
+- Staff run the studio from `/admin`: bookings, engineers and bios, weekly shifts, and the last bookable day;
+  and the Archive page's news and playlists from `/admin/archive`.
   None of that should ever need a code change, so keep it that way.
 
 ## Setup
@@ -78,7 +79,8 @@ engineers and shifts on the admin page.
 (`test.beforeAll` in `e2e/booking.e2e.js`). Don't hard-code dates that will pass into the past.
 
 **Admin tabs come in pairs.** A new admin type needs an entry in `TYPES` in `server/routes/admin.js` (table, list query, `clean()`
-that validates and returns fixed column names) and in `TABS` in `src/pages/Admin.jsx` (columns and form fields).
+that validates and returns fixed column names) and in `TABS` in `src/pages/Admin.jsx` (columns and form fields), and a place in `SECTIONS` there
+(`studio` for `/admin`, `archive` for `/admin/archive`).
 Table and column names are never taken from the request.
 
 **Validate on the server.** The browser's checks are for convenience. Every value from a request is checked in the route

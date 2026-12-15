@@ -26,7 +26,7 @@ Students pick a day, choose an open time slot with a student engineer, and get a
 - **No double bookings.** `start_time` is `UNIQUE` in the database, so two people can't book the same slot even if they submit at the same moment. When a slot is taken, the frontend refreshes availability and greys it out.
 - **Forms remember your answers.** Booking details are saved in `localStorage`, so a refresh doesn't wipe a half-finished form. Saved dates that have passed are cleared on load.
 - **Bookings reach the people who need them.** Each booking is saved to the database, emailed to the student, and added to a Google Sheet the managers already use.
-- **Admin dashboard.** A password-protected `/admin` page where staff create, edit and delete bookings, manage engineers and their About-page bios, lay out the weekly shifts on a calendar, and set the last day students can book.
+- **Admin dashboard.** A password-protected `/admin` page that opens on an Overview of how the studio is used, where staff create, edit and delete bookings, manage engineers and their About-page bios, lay out the weekly shifts on a calendar, and set the last day students can book. A second page, `/admin/archive`, edits the news stories and playlists on the Archive page.
 - **Site lock for development.** While the site is under construction, the whole site and API sit behind a password checked on the server.
 - **Fast and accessible.** Pages are lazy-loaded, motion respects `prefers-reduced-motion`, and the forms and carousels support the keyboard.
 - **Production deployment.** Nginx serves the React build and proxies the API on AWS Lightsail. PM2 keeps the server running, and a one-command deploy script handles updates.
@@ -80,18 +80,23 @@ Colby-Studio/
 │   ├── env.js                 # Loads .env (must be imported first)
 │   ├── middleware/
 │   │   ├── siteLock.js        # Site-wide password lock (remove at launch)
-│   │   └── adminAuth.js       # Admin login, sessions, rate limiting
+│   │   ├── adminAuth.js       # Admin login, sessions, rate limiting
+│   │   └── rateLimit.js       # Per-IP limit on the contact and live-recording forms
 │   ├── routes/
 │   │   ├── availability.js    # GET open time slots for a date, and the last bookable day
 │   │   ├── bookings.js        # POST a studio session booking
 │   │   ├── eventBookings.js   # POST a live-recording / event request
 │   │   ├── contact.js         # POST a contact-form message
 │   │   ├── engineers.js       # GET engineers with a bio, for the About page
-│   │   └── admin.js           # Create, edit and delete bookings, engineers and shifts (admin only)
+│   │   ├── archive.js         # GET news and playlists, for the Archive page
+│   │   ├── visits.js          # POST an anonymous page view (for the admin overview)
+│   │   └── admin.js           # Create, edit and delete bookings, engineers, shifts, news and playlists (admin only)
 │   ├── db.js                  # Opens bookings.db, creates tables, fills them from shifts.js on first run
 │   ├── bookings.db            # SQLite database
 │   ├── slots.js               # Turns the weekly shifts into bookable slots for a date
+│   ├── stats.js               # The numbers on the admin Overview tab
 │   ├── shifts.js              # Starting schedule and bios, copied into the database once (then edit in admin)
+│   ├── archive.js             # Starting news and playlists, copied into the database once (then edit in admin)
 │   └── .env                   # Secrets (git-ignored)
 │
 └── asset-library/             # Brand assets
@@ -103,12 +108,14 @@ Colby-Studio/
 |---|---|---|
 | `/` | `pages/Home.jsx` | Hero, info, how it works, music carousel, contact |
 | `/about` | `pages/About.jsx` | Editorial page about the studio, engineers (loaded from the database), Mix Club |
-| `/archive` | `pages/Archive.jsx` | News coverage and embedded Samply playlists |
+| `/archive` | `pages/Archive.jsx` | News coverage and embedded Samply playlists (loaded from the database) |
 | `/booking` | `pages/BookingsPage.jsx` | Choose between studio time and a special request |
 | `/studio-booking` | `pages/Booking.jsx` | Calendar, time slots, and booking form |
 | `/special-request` | `pages/Request.jsx` | Live recording / event request form |
 | `/privacy-policy` | `pages/PrivacyPolicy.jsx` | How booking data is stored and used |
-| `/admin` | `pages/Admin.jsx` | Password-protected dashboard for bookings, engineers, shifts (`components/ShiftCalendar.jsx`) and the booking window |
+| `/admin` | `pages/Admin.jsx` | Password-protected dashboard for bookings, engineers, shifts (`components/ShiftCalendar.jsx`), the booking window, and an Overview of how the studio is used (`components/AdminOverview.jsx`) |
+| `/admin/archive` | `pages/Admin.jsx` | The same dashboard for the Archive page: news stories and playlists |
+| any other address | `pages/NotFound.jsx` | The 404 page ("Wrong track") |
 
 `components/SiteGate.jsx` wraps the whole app in `App.jsx` and shows a password screen until the site is unlocked.
 
@@ -121,6 +128,8 @@ Colby-Studio/
 | `GET` | `/api/availability?date=YYYY-MM-DD` | Returns that day's slots: `[{ start, manager, available }]` |
 | `GET` | `/api/availability/last-day` | The last date students can book: `{ lastDay: "YYYY-MM-DD" }` |
 | `GET` | `/api/engineers` | Engineers with a bio, for the About page: `[{ id, name, year, bio }]` (no emails) |
+| `GET` | `/api/archive` | The Archive page: `{ news, playlists }`, newest first |
+| `POST` | `/api/visits` | Body `{ path, first }`. Counts one view of a public page for today (`first: true` also counts a visit). Stores no IP, cookie or id |
 | `POST` | `/api/bookings` | Creates a session booking (the slot must be on the schedule, in the future and before the last day), emails the student, and adds it to the Sheet |
 | `POST` | `/api/eventbookings` | Creates an event / live recording request |
 | `POST` | `/api/contact` | Sends a contact-form message |
@@ -139,12 +148,13 @@ Colby-Studio/
 | `GET` | `/api/admin/auth/session` | Returns `{ ok: true }` if signed in as admin |
 | `POST` | `/api/admin/auth/login` | Body `{ password }`. Starts an 8-hour admin session |
 | `POST` | `/api/admin/auth/logout` | Ends the admin session |
-| `GET` | `/api/admin/types` | Lists the dashboard's tabs (`sessions`, `engineers`, `shifts`) |
+| `GET` | `/api/admin/types` | Lists the dashboard's tabs (`sessions`, `engineers`, `shifts`, `news`, `playlists`) |
 | `GET` | `/api/admin/:type` | Every row of that type |
 | `GET` | `/api/admin/:type/:id` | One row in full |
 | `POST` | `/api/admin/:type` | Creates a row. `409` if the time is already taken |
 | `PUT` | `/api/admin/:type/:id` | Edits a row |
 | `DELETE` | `/api/admin/:type/:id` | Deletes one row (an engineer's shifts go with them) |
+| `GET` | `/api/admin/stats?from=YYYY-MM-DD&to=YYYY-MM-DD` | The Overview tab: booked hours and sessions, students and returning students, schedule filled, upcoming hours, top students, hours by week and weekday, students by major, site visits and page views. Defaults to the last 120 days |
 | `PUT` | `/api/admin/last-day` | Body `{ lastDay: "YYYY-MM-DD" }`. Sets the last date students can book |
 
 Staff bookings skip the schedule and past-date checks (for walk-ins and corrections), and don't send email or write to the Google Sheet.
@@ -161,6 +171,7 @@ The `bookings` table in `server/bookings.db`:
 | `music_major` | TEXT | `major` · `minor` · `undecided` · `neither` |
 | `to_accomplish` | TEXT | Required session description |
 | `equipment`, `reference_tracks` | TEXT | Optional |
+| `length` | INTEGER | Hours. Copied from the shift when a student books; staff pick it (or it comes from the shift at that time, else 1). Older bookings were filled in from the shifts |
 | `created_at` | TEXT | Set automatically |
 
 The other tables, all edited from the admin page:
@@ -170,8 +181,11 @@ The other tables, all edited from the admin page:
 | `engineers` | `id`, `name`, `email`, `year`, `bio` | Engineers with a `bio` appear on the About page, in `id` order. The email is cc'd on their bookings |
 | `shifts` | `id`, `engineer_id`, `day` (0 = Sun … 6 = Sat), `start_hour` (0–23), `length` | The weekly schedule. Each shift is one bookable slot per week. `UNIQUE (day, start_hour)`; deleting an engineer deletes their shifts |
 | `settings` | `key`, `value` | `last_day`: the last date students can book |
+| `traffic` | `day`, `path`, `views`, `visits` | Anonymous page counts per day and public page, for the Overview tab |
+| `news` | `id`, `title`, `source`, `author`, `date` (YYYY-MM-DD), `link`, `summary` | Archive page stories, newest `date` first. Links must be `https://` |
+| `playlists` | `id`, `title`, `embed`, `link` | Archive page playlists, newest `id` first. `embed` is the iframe player; left empty, it is made from a Samply share link (`samply.app/p/ID` → `samply.app/embed/ID`) |
 
-Tables are created automatically on first run (`CREATE TABLE IF NOT EXISTS`), so a new server needs no migration step. The first time the `engineers` table is created, `db.js` fills `engineers`, `shifts` and `last_day` from `server/shifts.js`. After that, `shifts.js` is never read again, so deleting every engineer in admin doesn't bring them back.
+Tables are created automatically on first run (`CREATE TABLE IF NOT EXISTS`), so a new server needs no migration step. The first time the `engineers` table is created, `db.js` fills `engineers`, `shifts` and `last_day` from `server/shifts.js`. After that, `shifts.js` is never read again, so deleting every engineer in admin doesn't bring them back. In the same way, the first time the `news` table is created (including on an existing database), `news` and `playlists` are filled from `server/archive.js`.
 
 ---
 
@@ -207,7 +221,7 @@ Admins also need to pass the site lock first, because the admin routes are mount
 ### Safe database access (`routes/admin.js`)
 
 - Values such as `id` are passed as SQL parameters (`WHERE id = ?`), never pasted into the query, which prevents SQL injection.
-- Table and column names can't be parameters, so the admin routes only accept types from a fixed allowlist (`sessions` → `bookings`, `engineers`, `shifts`), and each type's `clean()` validates the input and returns fixed column names. Any other type returns `404`.
+- Table and column names can't be parameters, so the admin routes only accept types from a fixed allowlist (`sessions` → `bookings`, `engineers`, `shifts`, `news`, `playlists`), and each type's `clean()` validates the input and returns fixed column names. Any other type returns `404`.
 
 ### Cookie settings
 
@@ -389,10 +403,11 @@ The admin login keeps working on its own after the site lock is gone.
 |---|---|
 | Change colors or fonts site-wide | `colby-studio-web/src/index.css` (`:root` variables) |
 | Add, edit or remove an engineer (and their About page bio) | Admin page → **Engineers** |
-| Add a news story or playlist | `NEWS` and `PLAYLISTS` arrays in `pages/Archive.jsx` |
+| Add, edit or remove a news story or playlist | Admin page → **Archive** (`/admin/archive`) → **News** or **Playlists**. For a playlist, paste the Samply share link; the player is made from it |
 | Open bookings for a new semester | Admin page → **Students can book up to** |
 | Change available time slots | Admin page → **Shifts** (click an empty hour to add, a shift to edit) |
 | Add, move or cancel a booking | Admin page → **Sessions** |
+| See booked hours, top students, schedule use and site visits for a semester | Admin page → **Overview** (pick the dates) |
 | Edit the confirmation email | `server/routes/bookings.js`, `server/routes/eventBookings.js` or `server/routes/contact.js` |
 | Show another table on the admin page | Add it to `TYPES` in `server/routes/admin.js` and `TABS` in `pages/Admin.jsx` |
 | Change the site or admin password | Edit `server/.env`, then `pm2 restart studio-api --update-env` |

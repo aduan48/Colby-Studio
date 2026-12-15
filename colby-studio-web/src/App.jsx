@@ -17,6 +17,7 @@ const Booking = lazy(() => import('./pages/Booking'));
 const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy'));
 const Archive = lazy(() => import('./pages/Archive'));
 const Admin = lazy(() => import('./pages/Admin'));
+const NotFound = lazy(() => import('./pages/NotFound'));
 
 /** Wraps a page in the transition + a placeholder while its code downloads */
 const page = (el) => (
@@ -27,6 +28,19 @@ const page = (el) => (
 
 function AnimatedRoutes() {
   const location = useLocation();
+
+  // anonymous page count for the admin overview: just the page, and whether it's the first of this visit
+  useEffect(() => {
+    if (location.pathname.startsWith('/admin')) return;
+    const first = !sessionStorage.getItem('visited');
+    sessionStorage.setItem('visited', '1');
+    fetch('/api/visits', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: location.pathname, first }),
+      keepalive: true,
+    }).catch(() => {});
+  }, [location.pathname]);
 
   return (
     <AnimatePresence mode="wait" onExitComplete={() => window.scrollTo(0, 0)}>
@@ -39,6 +53,8 @@ function AnimatedRoutes() {
         <Route path="/about" element={page(<About />)} />
         <Route path="/archive" element = {page(<Archive />)} />
         <Route path="/admin" element={page(<Admin />)} />
+        <Route path="/admin/archive" element={page(<Admin section="archive" />)} />
+        <Route path="*" element={page(<NotFound />)} />
       </Routes>
     </AnimatePresence>
   );

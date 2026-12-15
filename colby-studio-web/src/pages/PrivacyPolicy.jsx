@@ -2,7 +2,7 @@ import React from 'react'
 import '../styles/PrivacyPolicy.css'
 
 const CONTACT_EMAIL = 'recordingstudio@colby.edu'
-const LAST_UPDATED = 'November 5, 2026'
+const LAST_UPDATED = 'December 15, 2026'
 
 
 const SECTIONS = [
@@ -56,7 +56,7 @@ function PrivacyPolicy() {
         <div className="pp-summary">
           <h2>The short version</h2>
           <ul>
-            <li>We only collect what you type into the booking form, plus the time slot you pick.</li>
+            <li>We only collect what you type into the booking form, plus the time slot you pick, and anonymous counts of page views.</li>
             <li>It’s stored on our server (AWS Lightsail) and copied to a Google Sheet for studio managers.</li>
             <li>We email you to confirm your session. No marketing, and we never sell your information.</li>
             <li>Email us any time to see or delete your information.</li>
@@ -153,6 +153,13 @@ function PrivacyPolicy() {
             <p>
               To remove it, clear this site’s data in your browser settings. We
               don’t use advertising or tracking cookies.
+            </p>
+            <p>
+              We count how many times each page is viewed each day, so we can see
+              how the site is used. Only the page and the date are recorded: no IP
+              address, cookie, or anything else that could identify you. A
+              “visited” flag in your browser’s session storage, cleared when you
+              close the tab, stops us counting the same visit twice.
             </p>
           </section>
 

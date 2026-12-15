@@ -2,6 +2,7 @@ import express from 'express';
 import db from '../db.js'; // your better-sqlite3 instance
 import { requireAdmin } from '../middleware/adminAuth.js';
 import { cleanBooking } from './bookings.js';
+import { overview, todayAtStudio } from '../stats.js';
 
 const clip = (s, max) => String(s ?? '').trim().slice(0, max);
 /** A whole number in [min, max] from a number or numeric string, else null (blank and null are not 0) */
@@ -9,6 +10,12 @@ const int = (v, min, max) => {
   const n = typeof v === 'number' || (typeof v === 'string' && v.trim()) ? Number(v) : NaN;
   return Number.isInteger(n) && n >= min && n <= max ? n : null;
 };
+
+const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s);
+/** Only https links: these end up in href and iframe src on the public Archive page */
+const isHttps = (s) => URL.canParse(s) && new URL(s).protocol === 'https:';
+/** A Samply share link (samply.app/p/ID) has no player; the embeddable one is samply.app/embed/ID */
+const samplyEmbed = (url) => url.replace(/^https:\/\/samply\.app\/p\/([\w-]+).*$/, 'https://samply.app/embed/$1');
 
 /**
  * Tabs shown on the admin page -> real table, how the list is read, and how a create/edit is checked.
@@ -27,7 +34,12 @@ const TYPES = {
         name: b.name, email: b.email, musicMajor: b.music_major, toAccomplish: b.to_accomplish,
         equipment: b.equipment, referenceTracks: b.reference_tracks,
       });
-      return error ? { error } : { row: { start_time: b.start_time, ...row } };
+      if (error) return { error };
+      // hours: as picked, else the shift's length at that weekday and hour, else 1 (a walk-in off the schedule)
+      const shift = db.prepare('SELECT length FROM shifts WHERE day = ? AND start_hour = ?')
+        .get(new Date(`${b.start_time.slice(0, 10)}T12:00`).getDay(), Number(b.start_time.slice(11, 13)));
+      const length = int(b.length, 1, 24) ?? shift?.length ?? 1;
+      return { row: { start_time: b.start_time, ...row, length } };
     },
   },
   engineers: {
@@ -60,6 +72,36 @@ const TYPES = {
       return { row };
     },
   },
+  news: {
+    table: 'news',
+    list: 'SELECT * FROM news ORDER BY date DESC, id DESC', // same order as the Archive page
+    clean: (b) => {
+      const row = {
+        title: clip(b.title, 300), source: clip(b.source, 100), author: clip(b.author, 100),
+        date: clip(b.date, 10), link: clip(b.link, 1000), summary: clip(b.summary, 5000),
+      };
+      if (!row.title) return { error: 'Please enter a title' };
+      if (!row.source) return { error: 'Please enter where it was published' };
+      if (!row.author) return { error: 'Please enter the author' };
+      if (!isDate(row.date)) return { error: 'Pick a date' };
+      if (!isHttps(row.link)) return { error: 'The link must start with https://' };
+      if (!row.summary) return { error: 'Please enter a summary' };
+      return { row };
+    },
+  },
+  playlists: {
+    table: 'playlists',
+    list: 'SELECT * FROM playlists ORDER BY id DESC', // newest first, as on the Archive page
+    clean: (b) => {
+      const link = clip(b.link, 1000);
+      // the player link is optional: for Samply it comes from the share link
+      const row = { title: clip(b.title, 200), embed: samplyEmbed(clip(b.embed, 1000) || link), link };
+      if (!row.title) return { error: 'Please enter a title' };
+      if (!isHttps(row.link)) return { error: 'The link must start with https://' };
+      if (!isHttps(row.embed)) return { error: 'The player link must start with https://' };
+      return { row };
+    },
+  },
 };
 
 const router = express.Router();
@@ -86,10 +128,23 @@ router.get('/types', (req, res) => res.json(Object.keys(TYPES)));
 /** PUT /api/admin/last-day { lastDay: "YYYY-MM-DD" } sets the last date students can book */
 router.put('/last-day', (req, res) => {
   const { lastDay } = req.body ?? {};
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(lastDay ?? '')) return res.status(400).json({ error: 'Pick a date' });
+  if (!isDate(lastDay ?? '')) return res.status(400).json({ error: 'Pick a date' });
   db.prepare(`INSERT INTO settings (key, value) VALUES ('last_day', ?)
               ON CONFLICT (key) DO UPDATE SET value = excluded.value`).run(lastDay);
   res.json({ lastDay });
+});
+
+/** GET /api/admin/stats?from=YYYY-MM-DD&to=YYYY-MM-DD: the overview tab (defaults to the last 120 days) */
+router.get('/stats', (req, res) => {
+  const to = req.query.to ?? todayAtStudio();
+  const from = req.query.from ?? new Date(Date.parse(`${to}T00:00Z`) - 119 * 864e5).toISOString().slice(0, 10);
+  if (!isDate(from) || !isDate(to) || Number.isNaN(Date.parse(from)) || Number.isNaN(Date.parse(to))) {
+    return res.status(400).json({ error: 'Pick a start and end date' });
+  }
+  const span = (Date.parse(to) - Date.parse(from)) / 864e5;
+  if (span < 0) return res.status(400).json({ error: 'The start date must be before the end date' });
+  if (span > 1100) return res.status(400).json({ error: 'Pick at most three years' });
+  res.json(overview(from, to));
 });
 
 router.get('/:type', (req, res) => {
