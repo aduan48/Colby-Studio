@@ -72,6 +72,8 @@ test('unlock, book a session, then find it in admin', async ({ page }) => {
   await expect(page.getByText('Wrong password')).toBeVisible();
   await page.locator('#admin-pw').fill(ADMIN_PASSWORD);
   await page.getByRole('button', { name: 'Enter' }).click();
+  await expect(page.getByText('Booked hours', { exact: true })).toBeVisible(); // admin opens on the Overview
+  await page.getByRole('button', { name: 'sessions' }).click();
   const row = page.getByRole('row', { name: new RegExp(NAME) });
   await expect(row).toBeVisible();
   await expect(row).toContainText(`${format(day.date, 'yyyy-MM-dd')}T${time}`);
@@ -261,9 +263,8 @@ test('the overview shows booked hours, who books the most, and site visits', asy
   await page.goto('/admin');
   await page.locator('#admin-pw').fill(ADMIN_PASSWORD);
   await page.getByRole('button', { name: 'Enter' }).click();
-  await page.getByRole('button', { name: 'overview' }).click();
 
-  await expect(page.getByRole('row', { name: new RegExp(STUDENT) })).toContainText('3');
+  await expect(page.getByRole('row', { name: new RegExp(STUDENT) })).toContainText('3'); // the Overview is the first tab
   await expect(page.getByText('Booked hours', { exact: true })).toBeVisible();
   await expect(page.getByText('Site visits', { exact: true })).toBeVisible();
   await expect(page.getByText(/^\d+ page views$/)).not.toHaveText('0 page views');

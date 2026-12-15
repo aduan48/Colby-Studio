@@ -17,7 +17,7 @@ const api = async (url, options = {}) => {
 
 /** Which tabs each admin page shows: /admin runs the studio, /admin/archive edits the Archive page */
 const SECTIONS = {
-  studio: ['sessions', 'engineers', 'shifts', 'overview'],
+  studio: ['overview', 'sessions', 'engineers', 'shifts'], // the first tab is what /admin opens on
   archive: ['news', 'playlists'],
 };
 
