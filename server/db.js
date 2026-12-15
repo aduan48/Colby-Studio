@@ -1,12 +1,15 @@
 import Database from 'better-sqlite3';
 import { fileURLToPath } from 'url';
 import seedShifts from './shifts.js';
+import * as seedArchive from './archive.js';
 
 // DB_PATH lets the end-to-end tests use a throwaway database instead of the real one
 const db = new Database(process.env.DB_PATH || fileURLToPath(new URL('./bookings.db', import.meta.url)));
 db.pragma('foreign_keys = ON'); // deleting an engineer deletes their shifts
 
-const isNew = !db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'engineers'`).get();
+const hasTable = (name) => !!db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(name);
+const isNew = !hasTable('engineers');
+const isNewArchive = !hasTable('news'); // live databases made before the archive moved out of Archive.jsx
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS bookings (
@@ -43,6 +46,24 @@ db.exec(`
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
   );
+
+  -- the Archive page: news stories (newest date first) and Samply playlists (newest id first)
+  CREATE TABLE IF NOT EXISTS news (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    source TEXT NOT NULL,
+    author TEXT NOT NULL,
+    date TEXT NOT NULL, -- YYYY-MM-DD
+    link TEXT NOT NULL,
+    summary TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS playlists (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    embed TEXT NOT NULL, -- the player URL shown in the iframe
+    link TEXT NOT NULL   -- the "Open in Samply" link
+  );
 `);
 
 // Databases made before engineers had a year and bio get the columns, and the bios from shifts.js
@@ -67,6 +88,16 @@ if (isNew) {
       addShift.run(lastInsertRowid, DAYS.indexOf(s.Day), s['Time-Start'], s.Length);
     }
     db.prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES ('last_day', '2026-12-12')`).run();
+  })();
+}
+
+// Once, when the archive tables are created: copy in what Archive.jsx used to hard-code
+if (isNewArchive) {
+  const addNews = db.prepare('INSERT INTO news (title, source, author, date, link, summary) VALUES (@title, @source, @author, @date, @link, @summary)');
+  const addPlaylist = db.prepare('INSERT INTO playlists (title, embed, link) VALUES (@title, @embed, @link)');
+  db.transaction(() => {
+    seedArchive.news.forEach((n) => addNews.run(n));
+    seedArchive.playlists.forEach((p) => addPlaylist.run(p));
   })();
 }
 

@@ -1,6 +1,6 @@
 /**
- * A database made before engineers had a year and bio (the first admin release) must upgrade
- * on startup without losing shifts or bookings. Runs in its own process, since db.js opens one database.
+ * A database made before engineers had a year and bio (the first admin release), and before the
+ * archive tables, must upgrade on startup without losing shifts or bookings. Runs in its own process, since db.js opens one database.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,7 +9,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-test('old engineers table gets year and bio, filled from shifts.js', async () => {
+test('old engineers table gets year and bio from shifts.js, and the archive tables are added and filled', async () => {
   const file = path.join(mkdtempSync(path.join(tmpdir(), 'studio-migrate-test-')), 'old.db');
   const old = new Database(file);
   old.exec(`
@@ -36,4 +36,6 @@ test('old engineers table gets year and bio, filled from shifts.js', async () =>
   assert.deepEqual(engineers[1], { name: 'Someone New', year: '', bio: '' });
   assert.equal(db.prepare('SELECT count(*) AS n FROM shifts').get().n, 1);
   assert.equal(db.prepare('SELECT name FROM bookings').get().name, 'Kept');
+  assert.equal(db.prepare('SELECT count(*) AS n FROM news').get().n, 2);
+  assert.equal(db.prepare('SELECT title FROM playlists ORDER BY id DESC').get().title, 'Studio Fall 2026');
 });

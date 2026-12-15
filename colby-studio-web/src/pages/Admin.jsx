@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { NavLink } from 'react-router-dom';
 import ShiftCalendar, { DAYS, hourLabel } from '../components/ShiftCalendar';
 import '../styles/Admin.css';
 
@@ -11,6 +12,12 @@ const api = async (url, options = {}) => {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(data.error || 'Request failed'), { status: res.status });
   return data;
+};
+
+/** Which tabs each admin page shows: /admin runs the studio, /admin/archive edits the Archive page */
+const SECTIONS = {
+  studio: ['sessions', 'engineers', 'shifts'],
+  archive: ['news', 'playlists'],
 };
 
 const show = (v) => (v === null || v === undefined || v === '' ? '—' : String(v));
@@ -52,14 +59,35 @@ const TABS = {
         options: Array.from({ length: 12 }, (_, k) => [k + 1, `${k + 1} hour${k ? 's' : ''}`]) },
     ],
   },
+  news: {
+    noun: 'story', // for "New story"; other tabs drop the plural s
+    columns: ['date', 'title', 'source'],
+    fields: [
+      { key: 'title', label: 'Headline' },
+      { key: 'source', label: 'Published in', hint: 'e.g. Colby Echo' },
+      { key: 'author', label: 'Author' },
+      { key: 'date', label: 'Date published', type: 'date' },
+      { key: 'link', label: 'Link to the story', type: 'url' },
+      { key: 'summary', label: 'Summary', textarea: 8, hint: 'Shown under "Read more" on the Archive page.' },
+    ],
+  },
+  playlists: {
+    columns: ['title', 'link'],
+    fields: [
+      { key: 'title', label: 'Title', hint: 'e.g. Studio Fall 2026' },
+      { key: 'link', label: 'Samply link', type: 'url', hint: 'The share link from Samply (samply.app/p/…).' },
+      { key: 'embed', label: 'Player link (optional)', type: 'url',
+        hint: 'Leave empty for Samply: the player is made from the share link.' },
+    ],
+  },
 };
 
-function Admin() {
+function Admin({ section = 'studio' }) {
   const [authed, setAuthed] = useState(null); // null = checking
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
-  const [types, setTypes] = useState([]);
-  const [type, setType] = useState(null);
+  const types = SECTIONS[section];
+  const [type, setType] = useState(types[0]);
   const [rows, setRows] = useState([]);
   const [selected, setSelected] = useState(null); // the row being edited, or {} for a new one
   const [draft, setDraft] = useState({});
@@ -72,15 +100,10 @@ function Admin() {
     api('/api/admin/auth/session').then((d) => setAuthed(d.ok)).catch(() => setAuthed(false));
   }, []);
 
-  // once signed in, load the tab list and the booking cutoff
+  // once signed in, load the booking cutoff
   useEffect(() => {
-    if (!authed) return;
-    api('/api/admin/types').then((t) => {
-      setTypes(t);
-      setType(t[0]);
-    });
-    api('/api/availability/last-day').then((d) => setLastDay(d.lastDay ?? ''));
-  }, [authed]);
+    if (authed && section === 'studio') api('/api/availability/last-day').then((d) => setLastDay(d.lastDay ?? ''));
+  }, [authed, section]);
 
   const load = () =>
     api(`/api/admin/${type}`)
@@ -138,7 +161,8 @@ function Admin() {
   const remove = async (row) => {
     const what = type === 'engineers' ? `${row.name}? Their shifts and About page bio will be deleted too.`
       : type === 'shifts' ? `${row.engineer}'s ${DAYS[row.day]} ${hourLabel(row.start_hour)} shift?`
-      : `${row.name}'s booking on ${row.start_time?.replace('T', ' at ')}?`;
+      : type === 'sessions' ? `${row.name}'s booking on ${row.start_time?.replace('T', ' at ')}?`
+      : `"${row.title}"? It comes off the Archive page.`;
     if (!window.confirm(`Delete ${what} This can't be undone.`)) return;
     try {
       await api(`/api/admin/${type}/${row.id}`, { method: 'DELETE' });
@@ -183,9 +207,14 @@ function Admin() {
     <main className="admin">
       <header className="admin-head">
         <h1>Admin</h1>
+        <nav className="admin-pages" aria-label="Admin pages">
+          <NavLink to="/admin" end>Studio</NavLink>
+          <NavLink to="/admin/archive">Archive</NavLink>
+        </nav>
         <button className="admin-btn admin-btn--ghost" onClick={logout}>Sign out</button>
       </header>
 
+      {section === 'studio' && (
       <form className="admin-setting" onSubmit={saveLastDay}>
         <label htmlFor="admin-last-day">Students can book up to</label>
         <input id="admin-last-day" type="date" value={lastDay}
@@ -193,6 +222,7 @@ function Admin() {
         <button type="submit" className="admin-btn admin-btn--ghost">Save date</button>
         {lastDayStatus && <span role="status">{lastDayStatus}</span>}
       </form>
+      )}
 
       <nav className="admin-tabs">
         {types.map((t) => (
@@ -202,7 +232,7 @@ function Admin() {
           </button>
         ))}
         <button className="admin-btn admin-tabs__new" onClick={() => open({})}>
-          New {type?.replace(/s$/, '')}
+          New {tab.noun ?? type.replace(/s$/, '')}
         </button>
       </nav>
 
@@ -231,7 +261,7 @@ function Admin() {
                     {tab.columns.map((c) => <td key={c}>{show(row[c])}</td>)}
                     <td className="admin-table__actions">
                       <button type="button" className="admin-row-delete"
-                              aria-label={`Delete ${row.name ?? `#${row.id}`}`}
+                              aria-label={`Delete ${row.name ?? row.title ?? `#${row.id}`}`}
                               onClick={(e) => { e.stopPropagation(); remove(row); }}>
                         Delete
                       </button>
@@ -247,7 +277,7 @@ function Admin() {
         {selected && (
           <aside className="admin-detail">
             <div className="admin-detail__head">
-              <h2>{selected.id ? `#${selected.id}` : `New ${type.replace(/s$/, '')}`}</h2>
+              <h2>{selected.id ? `#${selected.id}` : `New ${tab.noun ?? type.replace(/s$/, '')}`}</h2>
               <button className="admin-btn admin-btn--ghost" onClick={() => setSelected(null)}>Close</button>
             </div>
             <form className="admin-form" onSubmit={save}>

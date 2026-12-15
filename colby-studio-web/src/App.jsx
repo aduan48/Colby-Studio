@@ -39,6 +39,7 @@ function AnimatedRoutes() {
         <Route path="/about" element={page(<About />)} />
         <Route path="/archive" element = {page(<Archive />)} />
         <Route path="/admin" element={page(<Admin />)} />
+        <Route path="/admin/archive" element={page(<Admin section="archive" />)} />
       </Routes>
     </AnimatePresence>
   );

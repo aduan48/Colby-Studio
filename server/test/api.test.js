@@ -93,7 +93,7 @@ test('a fresh database starts with the old schedule, bios and cutoff', async () 
 test('every admin route needs an admin session', async () => {
   const call = await visitor(); // past the site lock, but not signed in
   for (const [method, url] of [
-    ['GET', '/admin/types'], ['GET', '/admin/engineers'], ['GET', '/admin/shifts/1'],
+    ['GET', '/admin/types'], ['GET', '/admin/engineers'], ['GET', '/admin/shifts/1'], ['POST', '/admin/news'], ['DELETE', '/admin/playlists/1'],
     ['POST', '/admin/shifts'], ['PUT', '/admin/engineers/1'], ['DELETE', '/admin/sessions/1'],
     ['PUT', '/admin/last-day'],
   ]) {
@@ -205,6 +205,42 @@ test('live-recording requests reject a bad start time or duration', async () => 
 test('the contact form sends even with no secretary address set', async () => {
   const call = await visitor();
   assert.equal((await call('POST', '/contact', { name: 'A', email: 'a@colby.edu', message: 'Hi' })).status, 201);
+});
+
+test('a fresh database starts with the archive that used to be hard-coded', async () => {
+  const { body } = await (await visitor())('GET', '/archive');
+  assert.deepEqual(body.playlists.map((p) => p.title), ['Studio Fall 2026', 'Studio Spring 2026', 'JanPlan 2026']);
+  assert.deepEqual(body.news.map((n) => n.date), ['2026-10-22', '2025-02-14']);
+});
+
+test('staff add, edit and delete news and playlists, and the Archive page shows them', async () => {
+  const call = await admin();
+  const story = {
+    title: 'Studio opens late', source: 'Colby Echo', author: 'A. Writer', date: '2030-01-01',
+    link: 'https://colbyecho.news/x', summary: 'The studio is open late now.',
+  };
+  assert.equal((await call('POST', '/admin/news', { ...story, link: 'javascript:alert(1)' })).body.error, 'The link must start with https://');
+  assert.equal((await call('POST', '/admin/news', { ...story, date: 'Jan 1' })).body.error, 'Pick a date');
+  assert.equal((await call('POST', '/admin/news', { ...story, summary: ' ' })).body.error, 'Please enter a summary');
+  const { body: { id: newsId } } = await call('POST', '/admin/news', story);
+  assert.equal((await call('GET', '/archive')).body.news[0].title, 'Studio opens late'); // newest date first
+
+  // a Samply share link is enough: the player link is made from it
+  const share = 'https://samply.app/p/AbC123xyz?si=abc';
+  assert.equal((await call('POST', '/admin/playlists', { title: 'X', link: 'http://samply.app/p/1' })).body.error, 'The link must start with https://');
+  assert.equal((await call('POST', '/admin/playlists', { title: 'X', link: share, embed: 'javascript:x' })).body.error, 'The player link must start with https://');
+  const { body: { id: playlistId } } = await call('POST', '/admin/playlists', { title: 'Winter 2027', link: share });
+  const top = (await call('GET', '/archive')).body.playlists[0];
+  assert.deepEqual([top.title, top.embed, top.link], ['Winter 2027', 'https://samply.app/embed/AbC123xyz', share]);
+
+  assert.equal((await call('PUT', `/admin/playlists/${playlistId}`, { title: 'Winter 2027 (edited)', link: share })).status, 200);
+  assert.equal((await call('GET', '/archive')).body.playlists[0].title, 'Winter 2027 (edited)');
+
+  assert.equal((await call('DELETE', `/admin/news/${newsId}`)).status, 200);
+  assert.equal((await call('DELETE', `/admin/playlists/${playlistId}`)).status, 200);
+  const after = (await call('GET', '/archive')).body;
+  assert.equal(after.news.length, 2);
+  assert.equal(after.playlists.length, 3);
 });
 
 // keep last: it uses up this IP's allowance for the email forms

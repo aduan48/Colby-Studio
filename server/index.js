@@ -6,6 +6,7 @@ import bookingRoutes from './routes/bookings.js';
 import eventBookingRoutes from './routes/eventBookings.js';
 import contactRoutes from './routes/contact.js';
 import engineerRoutes from './routes/engineers.js';
+import archiveRoutes from './routes/archive.js';
 import { adminAuthRoutes } from './middleware/adminAuth.js';
 import adminRoutes from './routes/admin.js';
 import { formLimit } from './middleware/rateLimit.js';
@@ -26,6 +27,7 @@ app.use('/api/bookings', bookingRoutes);
 app.use('/api/eventbookings', formLimit, eventBookingRoutes); // these two email the visitor's address
 app.use('/api/contact', formLimit, contactRoutes);
 app.use('/api/engineers', engineerRoutes);
+app.use('/api/archive', archiveRoutes);
 
 const PORT = process.env.PORT || 3001;
 const HOST = process.env.HOST || '127.0.0.1'; // only reachable through Nginx

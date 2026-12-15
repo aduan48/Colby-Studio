@@ -10,6 +10,12 @@ const int = (v, min, max) => {
   return Number.isInteger(n) && n >= min && n <= max ? n : null;
 };
 
+const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s);
+/** Only https links: these end up in href and iframe src on the public Archive page */
+const isHttps = (s) => URL.canParse(s) && new URL(s).protocol === 'https:';
+/** A Samply share link (samply.app/p/ID) has no player; the embeddable one is samply.app/embed/ID */
+const samplyEmbed = (url) => url.replace(/^https:\/\/samply\.app\/p\/([\w-]+).*$/, 'https://samply.app/embed/$1');
+
 /**
  * Tabs shown on the admin page -> real table, how the list is read, and how a create/edit is checked.
  * Only these tables can be reached; table and column names can't be SQL parameters,
@@ -60,6 +66,36 @@ const TYPES = {
       return { row };
     },
   },
+  news: {
+    table: 'news',
+    list: 'SELECT * FROM news ORDER BY date DESC, id DESC', // same order as the Archive page
+    clean: (b) => {
+      const row = {
+        title: clip(b.title, 300), source: clip(b.source, 100), author: clip(b.author, 100),
+        date: clip(b.date, 10), link: clip(b.link, 1000), summary: clip(b.summary, 5000),
+      };
+      if (!row.title) return { error: 'Please enter a title' };
+      if (!row.source) return { error: 'Please enter where it was published' };
+      if (!row.author) return { error: 'Please enter the author' };
+      if (!isDate(row.date)) return { error: 'Pick a date' };
+      if (!isHttps(row.link)) return { error: 'The link must start with https://' };
+      if (!row.summary) return { error: 'Please enter a summary' };
+      return { row };
+    },
+  },
+  playlists: {
+    table: 'playlists',
+    list: 'SELECT * FROM playlists ORDER BY id DESC', // newest first, as on the Archive page
+    clean: (b) => {
+      const link = clip(b.link, 1000);
+      // the player link is optional: for Samply it comes from the share link
+      const row = { title: clip(b.title, 200), embed: samplyEmbed(clip(b.embed, 1000) || link), link };
+      if (!row.title) return { error: 'Please enter a title' };
+      if (!isHttps(row.link)) return { error: 'The link must start with https://' };
+      if (!isHttps(row.embed)) return { error: 'The player link must start with https://' };
+      return { row };
+    },
+  },
 };
 
 const router = express.Router();
@@ -86,7 +122,7 @@ router.get('/types', (req, res) => res.json(Object.keys(TYPES)));
 /** PUT /api/admin/last-day { lastDay: "YYYY-MM-DD" } sets the last date students can book */
 router.put('/last-day', (req, res) => {
   const { lastDay } = req.body ?? {};
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(lastDay ?? '')) return res.status(400).json({ error: 'Pick a date' });
+  if (!isDate(lastDay ?? '')) return res.status(400).json({ error: 'Pick a date' });
   db.prepare(`INSERT INTO settings (key, value) VALUES ('last_day', ?)
               ON CONFLICT (key) DO UPDATE SET value = excluded.value`).run(lastDay);
   res.json({ lastDay });
