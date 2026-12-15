@@ -39,7 +39,7 @@ export default function ShiftCalendar({ shifts, selectedId, onEdit, onAdd }) {
                   className={`shift-cal__shift ${s.id === selectedId ? 'is-selected' : ''}`}
                   style={{ gridColumn: s.day + 2, gridRow: `${row(s.start_hour)} / span ${s.length}` }}
                   onClick={() => onEdit(s)}>
-            <strong>{s.engineer}</strong>
+            <strong>{s.engineer}</strong>{' '}{/* so screen readers don't run the name into the day */}
             <span>{DAYS[s.day]} {hourLabel(s.start_hour)}–{hourLabel(s.start_hour + s.length)}</span>
           </button>
         ))}

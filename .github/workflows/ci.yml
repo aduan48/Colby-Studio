@@ -26,6 +26,10 @@ jobs:
       - name: Install front end
         run: npm ci --prefix colby-studio-web
 
+      # Starts the real API on a throwaway database: admin auth, validation, booking cutoff, database upgrades
+      - name: Server tests
+        run: npm --prefix server test
+
       - name: Unit tests
         run: npm --prefix colby-studio-web test -- --run
 
