@@ -89,13 +89,13 @@
   width: min(420px, 100%);
   aspect-ratio: 1;
   justify-self: center;
+  animation: not-found-spin 6s linear infinite; /* spin the whole record so the label turns too */
 }
 
 .not-found__vinyl {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  animation: not-found-spin 6s linear infinite;
 }
 
 .not-found__label {
@@ -103,7 +103,7 @@
   inset: 50% auto auto 50%;
   display: grid;
   place-items: center;
-  width: 34%;
+  width: 40%; /* covers the image's blue centre label */
   aspect-ratio: 1;
   transform: translate(-50%, -50%);
   border-radius: 50%;
@@ -118,7 +118,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .not-found__vinyl { animation: none; }
+  .not-found__record { animation: none; }
 }
 
 @media (max-width: 760px) {
