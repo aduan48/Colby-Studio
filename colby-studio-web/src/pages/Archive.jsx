@@ -5,6 +5,11 @@ import Carousel from '../components/Carousel'
 
 const PLAYLISTS = [
   {
+    title: "Studio Fall 2026",
+    embed: "https://samply.app/embed/apZcywnKhZEedgZCcBVP",
+    link: "https://samply.app/p/apZcywnKhZEedgZCcBVP?si=k3euYFRVqnZafBWdmMda6cbr3862",
+  },
+  {
     title: "Studio Spring 2026",
     embed: "https://samply.app/embed/ab67607a-3310-468e-8e69-ed565f0a5173",
     link: "https://samply.app/p/ab67607a-3310-468e-8e69-ed565f0a5173?si=k3euYFRVqnZafBWdmMda6cbr3862",
